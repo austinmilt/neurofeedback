@@ -79,3 +79,56 @@ def sobol(n: int, dim: int, seed: int) -> np.ndarray:
     m = int(np.ceil(np.log2(max(2, n))))
     pts = qmc.Sobol(d=dim, scramble=True, seed=seed).random_base2(m)
     return pts[:n]
+
+
+# ---- features shared by the optimizer and the population prior ----
+
+N_CTX_INC = 2  # fatigue rating, level relative to band centre
+N_CTX_FAT = 1  # fatigue rating
+
+
+def level_context(level: float, centre: float) -> float:
+    """Latest probe relative to the band centre, mapped to [0, 1] (0.5 = centre)."""
+    return float(np.clip((level - centre) / 4.0 + 0.5, 0.0, 1.0))
+
+
+@dataclass
+class OutcomeData:
+    x: np.ndarray  # (n, 6) encoded rules
+    rating_before: np.ndarray
+    level_ctx: np.ndarray
+    increment: np.ndarray
+    d_rating: np.ndarray
+    artifact_rate: np.ndarray
+    before: list[int]
+    after: list[int]
+
+    @property
+    def X_inc(self) -> np.ndarray:
+        return np.column_stack([self.x, self.rating_before / 10.0, self.level_ctx])
+
+    @property
+    def X_fat(self) -> np.ndarray:
+        return np.column_stack([self.x, self.rating_before / 10.0])
+
+    def __len__(self) -> int:
+        return len(self.increment)
+
+
+def outcome_data(history: list[ObservedBlock], space) -> OutcomeData:
+    outs = feedback_outcomes(history)
+    if not outs:
+        e = np.zeros(0)
+        return OutcomeData(np.zeros((0, space.dim)), e, e, e, e, e, [], [])
+    x = np.array([space.encode(o.rule) for o in outs])
+    centre = np.array([0.5 * sum(history[o.index].band_z) for o in outs])
+    return OutcomeData(
+        x=x,
+        rating_before=np.array([o.rating_before for o in outs], dtype=float),
+        level_ctx=np.array([level_context(o.before, c) for o, c in zip(outs, centre)]),
+        increment=np.array([o.increment for o in outs]),
+        d_rating=np.array([o.rating_after - o.rating_before for o in outs], dtype=float),
+        artifact_rate=np.array([o.artifact_rate for o in outs]),
+        before=[o.before_probe for o in outs],
+        after=[o.after_probe for o in outs],
+    )

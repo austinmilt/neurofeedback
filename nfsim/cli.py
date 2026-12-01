@@ -84,6 +84,18 @@ def cmd_identify(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_train_prior(args: argparse.Namespace) -> int:
+    from .evaluate import train_prior
+
+    cfg = _cfg(args)
+    ev = cfg.evaluation
+    n = args.n or ev.n_train
+    prior = train_prior(cfg, ev.train_seed, list(range(n)), args.structure)
+    out = prior.save(args.out)
+    print(f"wrote {out} (trained on {n} subjects, seed {ev.train_seed})")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="nfsim", description=__doc__)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -102,6 +114,13 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("logs", nargs="+", help="one log, or two logs of the same subject to compare")
     r.add_argument("-o", "--out", default="replay.html")
     r.set_defaults(func=cmd_replay)
+
+    t = sub.add_parser("train-prior", help="fit the population prior on a training cohort")
+    t.add_argument("--n", type=int, help="number of training subjects (default from config)")
+    t.add_argument("--structure", default="standard", choices=["standard", "alt"])
+    t.add_argument("--config", help="TOML overrides")
+    t.add_argument("-o", "--out", default="results/prior.json")
+    t.set_defaults(func=cmd_train_prior)
 
     i = sub.add_parser("identify", help="estimate spontaneous, facilitation and learning components from a log")
     i.add_argument("log")
