@@ -83,6 +83,50 @@ def _id_random_stimulus(n: int, sim: SimConfig, rng: np.random.Generator) -> tup
     return out[0], out[1]
 
 
+def _kernel_kwargs(sim: SimConfig, band_z: tuple[float, float]) -> dict[str, Any]:
+    return dict(
+        band_hi_z=band_z[1],
+        b0=sim.b0,
+        r_min=sim.r_min,
+        eta_theta=sim.eta_theta,
+        theta_min=sim.theta_min,
+        theta_max=band_z[1] - sim.theta_band_margin,
+        penalty_offset=sim.penalty_offset,
+        penalty_mode=sim.penalty_mode,
+    )
+
+
+def simulate_feedback_block(
+    subject: Subject,
+    rule: RuleParams,
+    rule_state: RuleState,
+    mu_hat: float,
+    sd_hat: float,
+    band_z: tuple[float, float],
+    n: int,
+    rng: np.random.Generator,
+    sim: SimConfig,
+):
+    """One contingent feedback block, including the subject's slow update.
+
+    Shared by the session runner and the oracle (which runs it on clones).
+    Mutates ``subject`` and ``rule_state``.
+    """
+    ol = subject.prepare_block(n, EFFORT["feedback"], rng)
+    flags = _dilate(ol.artifact > sim.artifact_threshold, sim.artifact_dilate)
+    kw = _kernel_kwargs(sim, band_z)
+    if not rule.adapt:
+        assert rule.fixed_threshold_abs is not None
+        rule_state.threshold = (rule.fixed_threshold_abs - mu_hat) / sd_hat
+        kw["eta_theta"] = 0.0
+    rule_state.threshold = min(rule_state.threshold, kw["theta_max"])
+    out = run_kernel(ol.base_proj, flags, subject.channels, mu_hat, sd_hat, "contingent",
+                     rule=rule.to_dict(), rule_state=rule_state, **kw)
+    summ = subject.finish_block("feedback", out.reward, out.penalty, out.u_visual, out.u_audio,
+                                (rule.intensity_visual, rule.intensity_audio), flags, rng)
+    return ol, flags, out, summ
+
+
 @dataclass
 class RunResult:
     meta: dict[str, Any]
@@ -174,58 +218,34 @@ def run_subject(
                 if rule is None:
                     btype = "rest"
 
-            ol = subject.prepare_block(n, EFFORT[btype], rng)
-            flags = _dilate(ol.artifact > sim.artifact_threshold, sim.artifact_dilate)
-            band_hi_z = band_z[1]
-            kw: dict[str, Any] = dict(
-                band_hi_z=band_hi_z,
-                b0=sim.b0,
-                r_min=sim.r_min,
-                eta_theta=sim.eta_theta,
-                theta_min=sim.theta_min,
-                theta_max=band_hi_z - sim.theta_band_margin,
-                penalty_offset=sim.penalty_offset,
-                penalty_mode=sim.penalty_mode,
-            )
             yoked_source = None
             intens = (0.0, 0.0)
             if btype == "feedback":
                 assert rule is not None
                 if rule_state is None:
                     rule_state = RuleState(threshold=initial_threshold(rule.target_rate))
-                eta = sim.eta_theta
-                if not rule.adapt:
-                    assert rule.fixed_threshold_abs is not None
-                    rule_state.threshold = (rule.fixed_threshold_abs - mu_hat) / sd_hat
-                    eta = 0.0
-                kw["eta_theta"] = eta
-                rule_state.threshold = min(rule_state.threshold, kw["theta_max"])
-                out = run_kernel(
-                    ol.base_proj, flags, subject.channels, mu_hat, sd_hat, "contingent",
-                    rule=rule.to_dict(), rule_state=rule_state, **kw,
-                )
+                ol, flags, out, summ = simulate_feedback_block(subject, rule, rule_state, mu_hat, sd_hat, band_z, n, rng, sim)
                 intens = (rule.intensity_visual, rule.intensity_audio)
-            elif btype == "yoked" and last_feedback is not None:
-                src = last_feedback
-                m = min(n, len(src.u_visual))
-                pad = n - m
-                replay = {
-                    k: np.r_[getattr(src, k)[:m], np.zeros(pad)]
-                    for k in ("u_visual", "u_audio", "reward", "penalty")
-                }
-                out = run_kernel(ol.base_proj, flags, subject.channels, mu_hat, sd_hat, "replay",
-                                 replay=replay, rule_state=rule_state, **kw)
-                yoked_source = src.index
-                intens = last_intens
-            elif btype == "id_random":
-                uv, ua = _id_random_stimulus(n, sim, rng_for(seed, "subject", sid, "idstim", session))
-                out = run_kernel(ol.base_proj, flags, subject.channels, mu_hat, sd_hat, "replay",
-                                 replay={"u_visual": uv, "u_audio": ua}, rule_state=rule_state, **kw)
             else:
-                out = run_kernel(ol.base_proj, flags, subject.channels, mu_hat, sd_hat, "none",
-                                 rule_state=rule_state, **kw)
-
-            summ = subject.finish_block(btype, out.reward, out.penalty, out.u_visual, out.u_audio, intens, flags, rng)
+                ol = subject.prepare_block(n, EFFORT[btype], rng)
+                flags = _dilate(ol.artifact > sim.artifact_threshold, sim.artifact_dilate)
+                kw = _kernel_kwargs(sim, band_z)
+                if btype == "yoked" and last_feedback is not None:
+                    src = last_feedback
+                    m = min(n, len(src.u_visual))
+                    replay = {k: np.r_[getattr(src, k)[:m], np.zeros(n - m)] for k in ("u_visual", "u_audio", "reward", "penalty")}
+                    out = run_kernel(ol.base_proj, flags, subject.channels, mu_hat, sd_hat, "replay",
+                                     replay=replay, rule_state=rule_state, **kw)
+                    yoked_source = src.index
+                    intens = last_intens
+                elif btype == "id_random":
+                    uv, ua = _id_random_stimulus(n, sim, rng_for(seed, "subject", sid, "idstim", session))
+                    out = run_kernel(ol.base_proj, flags, subject.channels, mu_hat, sd_hat, "replay",
+                                     replay={"u_visual": uv, "u_audio": ua}, rule_state=rule_state, **kw)
+                else:
+                    out = run_kernel(ol.base_proj, flags, subject.channels, mu_hat, sd_hat, "none",
+                                     rule_state=rule_state, **kw)
+                summ = subject.finish_block(btype, out.reward, out.penalty, out.u_visual, out.u_audio, intens, flags, rng)
 
             # Session baseline from the opening rest block (observables only).
             if btype == "rest" and not have_baseline:

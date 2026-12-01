@@ -170,7 +170,7 @@ h ← h + T_b [η_h max(A_b, 0) (1 - h) - λ_h h],    clipped to [0, 1]
 | `S_0` | initial skill | N(0, 0.05²) |
 | `λ_f`, `λ_s` | forgetting (/min, /session) | U(0.002, 0.01), U(0.03, 0.15) |
 | `γ` | fatigue suppression of learning | U(1, 3) |
-| `κ_F`, `κ_P`, `κ_e` | fatigue accrual | U(0.03, 0.10), U(0.5, 2.0), U(0.005, 0.02) |
+| `κ_F`, `κ_P`, `κ_e` | fatigue accrual | U(0.06, 0.20), U(0.5, 2.0), U(0.005, 0.02) |
 | `τ_rest`, `τ_active` | recovery time constants (min) | U(1.5, 5), U(15, 30) |
 | `ρ_night` | overnight fatigue carry-over | U(0.05, 0.2) |
 | `σ_r` | rating noise | U(0.5, 1.2) |

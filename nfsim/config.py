@@ -97,7 +97,7 @@ class PopulationConfig:
     lambda_f: tuple[float, float] = (0.002, 0.01)
     lambda_s: tuple[float, float] = (0.03, 0.15)
     gamma: tuple[float, float] = (1.0, 3.0)
-    kappa_F: tuple[float, float] = (0.03, 0.10)
+    kappa_F: tuple[float, float] = (0.06, 0.20)
     kappa_P: tuple[float, float] = (0.5, 2.0)
     kappa_e: tuple[float, float] = (0.005, 0.02)
     tau_rest_min: tuple[float, float] = (1.5, 5.0)
