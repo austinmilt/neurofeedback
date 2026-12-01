@@ -96,3 +96,16 @@ class Policy:
 
     def propose(self, history: list[ObservedBlock], ctx: DecisionContext) -> Decision:
         raise NotImplementedError
+
+
+class ConstantPolicy(Policy):
+    """Uses one fixed rule (with adaptive threshold) for every block."""
+
+    name = "constant"
+
+    def __init__(self, cfg: Config, rng: np.random.Generator, rule: RuleParams | None = None) -> None:
+        super().__init__(cfg, rng)
+        self.rule = rule or RuleParams.default(cfg.default_rule)
+
+    def propose(self, history: list[ObservedBlock], ctx: DecisionContext) -> Decision:
+        return Decision(self.rule)

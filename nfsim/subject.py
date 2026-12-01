@@ -450,7 +450,7 @@ class Subject:
         starts = rng.integers(0, n, size=n_blinks)
         amps = rng.uniform(2.0, 5.0, size=n_blinks)
         for st, amp in zip(starts, amps):
-            blink_art[st : st + 3] = np.maximum(blink_art[st : st + 3], amp)
+            blink_art[st : st + 2] = np.maximum(blink_art[st : st + 2], amp)
         blink_feat = p.kappa_blink * blink_art / 3.5
 
         eps = rng.standard_normal((n, p.d)) * p.sigma_m

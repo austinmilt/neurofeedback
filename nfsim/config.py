@@ -48,7 +48,7 @@ class SimConfig:
     credit_window_s: float = 0.5
     # Artifact flagging (observable channel, fixed rule).
     artifact_threshold: float = 2.5
-    artifact_dilate: int = 2
+    artifact_dilate: int = 1
     # Feedback display.
     b0: float = 0.3
     r_min: float = 0.25
@@ -85,7 +85,7 @@ class PopulationConfig:
     tau_v_s: tuple[float, float] = (1.0, 3.0)
     psi: tuple[float, float] = (0.0, 0.4)
     credit_lag_s: tuple[float, float] = (0.2, 0.8)
-    eta_R: tuple[float, float] = (0.15, 0.6)
+    eta_R: tuple[float, float] = (0.4, 1.5)
     eta_P_ratio: tuple[float, float] = (0.0, 0.6)
     nonlearner_fraction: float = 0.2
     r_star: tuple[float, float] = (0.25, 0.8)
@@ -112,7 +112,7 @@ class PopulationConfig:
     kappa_s: tuple[float, float] = (0.5, 1.5)
     alpha_s: tuple[float, float] = (0.8, 3.0)
     sigma_a: tuple[float, float] = (0.4, 0.8)
-    blink_rate: tuple[float, float] = (0.1, 0.4)
+    blink_rate: tuple[float, float] = (0.05, 0.25)
     kappa_blink: tuple[float, float] = (0.0, 0.6)
     mu0_sd: float = 1.0
     band_lo: tuple[float, float] = (0.6, 1.2)
@@ -150,7 +150,7 @@ class DefaultRule:
 @dataclass(frozen=True)
 class Limits:
     fatigue_rating: float = 6.0
-    artifact_rate: float = 0.10
+    artifact_rate: float = 0.15
 
 
 @dataclass(frozen=True)

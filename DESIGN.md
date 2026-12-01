@@ -12,10 +12,11 @@ subjects. Not clinical software.
   feature `φ_t = wᵀ y_t` with a fixed unit read-out vector `w` (default `e_1`).
   Spontaneous neural activity is scaled so each dimension has stationary SD 1;
   all subject parameters below are in those units.
-* The clinical target is a **band** `[β_lo, β_hi]` on `φ`, expressed relative to
-  the subject's resting mean `μ0` in units of resting SD. It is known to the
-  rule (it is the treatment target), the subject's position relative to it is
-  not.
+* The clinical target is a **band** `[μ0 + β_lo, μ0 + β_hi]` on `φ` (absolute
+  feature units; `β` is measured in units of the spontaneous-activity SD). It
+  is known to the rule (it is the treatment target); the rule converts it to
+  z units with the session's observed rest baseline. The subject's skill
+  relative to it is not known.
 
 ## 2. Simulated subject (ground truth)
 
@@ -69,7 +70,7 @@ P(q_t = 1 | q_{t-1} = 0) = e_t · h · p_on,     P(q_t = 0 | q_{t-1} = 1) = p_of
 
 `h ∈ [0,1]` is the latent shortcut propensity. Shortcut episodes add `κ_s` to
 the feature and `α_s` to the artifact channel. Independent blink events
-(Poisson, rate `r_blink`, 0.3 s, amplitude `A ~ U(2,5)`) add `A` to the
+(Poisson, rate `r_blink`, 0.2 s, amplitude `A ~ U(2,5)`) add `A` to the
 artifact channel and `κ_blink · A / 3.5` to the feature.
 
 Observation, with white measurement noise:
@@ -159,7 +160,7 @@ h ← h + T_b [η_h max(A_b, 0) (1 - h) - λ_h h],    clipped to [0, 1]
 | `τ_v` | volitional time constant (s) | U(1, 3) |
 | `ψ` | fatigue suppression of expression | U(0, 0.4) |
 | `ℓ` | credit-assignment lag (s) | U(0.2, 0.8) |
-| `η_R` | reward learning rate (/min) | logU(0.15, 0.6); 0 for non-learners |
+| `η_R` | reward learning rate (/min) | logU(0.4, 1.5); 0 for non-learners |
 | `η_P` | penalty learning rate (/min) | `η_R · U(0, 0.6)`; 0 for non-learners |
 | non-learner fraction | | 0.2 |
 | `r*`, `w_r` | optimal reward rate, width (logit) | U(0.25, 0.8), U(0.6, 1.4) |
@@ -178,7 +179,7 @@ h ← h + T_b [η_h max(A_b, 0) (1 - h) - λ_h h],    clipped to [0, 1]
 | `p_on`, `p_off` | shortcut switching (/sample) | 0.03, 0.08 |
 | `κ_s`, `α_s` | shortcut effect on feature, artifact | U(0.5, 1.5), U(0.8, 3.0) |
 | `σ_a` | artifact channel noise | U(0.4, 0.8) |
-| `r_blink`, `κ_blink` | blink rate (/s), feature leakage | U(0.1, 0.4), U(0, 0.6) |
+| `r_blink`, `κ_blink` | blink rate (/s), feature leakage | U(0.05, 0.25), U(0, 0.6) |
 | `μ0` | resting mean | N(0, 1) |
 | band | `[β_lo, β_hi]` relative to `μ0` in resting SD | `β_lo ~ U(0.6, 1.2)`, width 1.0 |
 
@@ -256,7 +257,7 @@ u_{c,t} = I_c · clip(b0 + (1 - b0) r_t - b0 p_t, 0, 1)      (penalty = reward w
 threshold of a session is the normal quantile for `target_rate`; afterwards it
 is carried from block to block. `penalty_mode = "aversive"` instead adds
 penalty intensity on the audio channel. Artifact flag: `art_t > 2.5`
-(configurable), dilated by ±2 samples. The fixed-threshold baseline sets
+(configurable), dilated by ±1 sample. The fixed-threshold baseline sets
 `η_θ = 0`.
 
 ## 5. Optimizer
@@ -282,7 +283,7 @@ penalty intensity on the audio channel. Artifact flag: `art_t > 2.5`
   `a(x) = -E|c* - ℓ - L(x)| + β s(x)`.
 * Safety. Candidate `x` is admissible only if the upper confidence bounds of
   predicted fatigue rating and artifact rate are below their limits
-  (defaults 6/10 and 0.10). If no candidate is admissible, the policy rests.
+  (defaults 6/10 and 0.15). If no candidate is admissible, the policy rests.
 * Candidates: 384 Sobol points plus 64 perturbations of the incumbent.
 
 **Identification module** (`nfsim.identify`), observables only:
