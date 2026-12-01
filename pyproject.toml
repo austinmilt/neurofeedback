@@ -1,0 +1,26 @@
+[project]
+name = "nfsim"
+version = "0.1.0"
+description = "Closed-loop neurofeedback simulation testbed, feedback-rule optimizer and replay viewer (research sandbox)"
+requires-python = ">=3.11"
+dependencies = ["numpy>=1.26", "scipy>=1.11"]
+
+[project.optional-dependencies]
+test = ["pytest>=7"]
+
+[project.scripts]
+nfsim = "nfsim.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["nfsim", "nfsim.policies"]
+
+[tool.setuptools.package-data]
+nfsim = ["replay_template.html"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = [".", "tests"]
