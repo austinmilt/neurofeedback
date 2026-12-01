@@ -177,7 +177,8 @@ def fit_spontaneous(blocks: list[ObservedBlock], max_order: int = 4) -> Spontane
         best_res = None
         for k0 in (0.5, 0.8, 0.95):
             th0 = np.r_[np.arctanh(k0), np.zeros(m - 1), 0.5 * np.log(var0 * 0.1), 0.5 * np.log(var0 * 0.3)]
-            res = optimize.minimize(_whittle_nll, th0, args=(m, pgs), method="L-BFGS-B")
+            bounds = [(-4.0, 4.0)] * m + [(-7.0, 3.0), (-7.0, 3.0)]
+            res = optimize.minimize(_whittle_nll, th0, args=(m, pgs), method="L-BFGS-B", bounds=bounds)
             if best_res is None or res.fun < best_res.fun:
                 best_res = res
         bics[m] = 2 * best_res.fun + (m + 2) * np.log(n_freq)

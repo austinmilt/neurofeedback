@@ -176,14 +176,14 @@ class OptimizerConfig:
 
 @dataclass(frozen=True)
 class EvalConfig:
-    n_train: int = 24
-    n_test: int = 40
-    seeds: tuple[int, ...] = (0, 1)
+    n_train: int = 30
+    n_test: int = 60
+    seeds: tuple[int, ...] = (0, 1, 2)
     train_seed: int = 1000
     test_subject_offset: int = 10_000
     policies: tuple[str, ...] = ("fixed", "auto70", "random", "bo", "bo_flat", "oracle")
     bootstrap: int = 2000
-    n_robust: int = 24
+    n_robust: int = 30
 
 
 @dataclass(frozen=True)

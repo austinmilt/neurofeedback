@@ -5,3 +5,4 @@ __pycache__/
 runs/
 results/raw/
 *.egg-info/
+results/logs/

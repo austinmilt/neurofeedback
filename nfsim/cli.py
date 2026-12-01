@@ -96,6 +96,16 @@ def cmd_train_prior(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_evaluate(args: argparse.Namespace) -> int:
+    from .evaluate import evaluate
+
+    cfg = _cfg(args)
+    res = evaluate(cfg, args.out, workers=args.workers, quick=args.quick)
+    print((Path(args.out) / "evaluation.md").read_text(encoding="utf-8"))
+    print(f"wrote {args.out}/evaluation.json, evaluation.md, prior.json, logs/  ({res['wall_seconds'] / 60:.1f} min)")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="nfsim", description=__doc__)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -121,6 +131,13 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("--config", help="TOML overrides")
     t.add_argument("-o", "--out", default="results/prior.json")
     t.set_defaults(func=cmd_train_prior)
+
+    e = sub.add_parser("evaluate", help="train the prior, run every policy on test and robustness cohorts, report CIs")
+    e.add_argument("--out", default="results")
+    e.add_argument("--workers", type=int, default=1)
+    e.add_argument("--quick", action="store_true", help="tiny cohorts, for a smoke test")
+    e.add_argument("--config", help="TOML overrides")
+    e.set_defaults(func=cmd_evaluate)
 
     i = sub.add_parser("identify", help="estimate spontaneous, facilitation and learning components from a log")
     i.add_argument("log")

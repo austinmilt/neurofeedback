@@ -326,13 +326,16 @@ penalty intensity on the audio channel. Artifact flag: `art_t > 2.5`
 `nfsim evaluate`: train the population prior on a training cohort, then run
 every policy on the same test cohort and seeds (paired; block noise uses
 common random numbers keyed by subject, session and block). Reported with
-95% bootstrap CIs (paired by subject×seed):
+95% subject-cluster bootstrap CIs (seeds are averaged within subject first; policy
+comparisons are paired on the same subject and seed). Defaults: prior trained
+on 30 subjects, 60 test subjects × 3 seeds, 30 robustness subjects × 3 seeds:
 
 * transfer gain (last session probes minus first session probes, observable)
 * final band distance from probes and from true skill
 * cumulative fatigue (true, and ratings)
 * artifact rate (flags) and true shortcut fraction
-* regret against the oracle (oracle minus policy final true band distance)
+* regret against the oracle (policy minus oracle final true band distance;
+  lower is better)
 
 The robustness run repeats this on `structure = "alt"` subjects with the
 same, unchanged optimizer and prior.
@@ -356,7 +359,7 @@ nfsim/
     baselines.py   fixed, auto70, random
     oracle.py      oracle
     bo.py          safe contextual BO
-    prior.py       population prior fit / load
+    prior.py       population prior fit / load (training runs live in evaluate.py)
   evaluate.py      cohort runs, metrics, CIs, robustness
   cli.py           `python -m nfsim ...`
 tests/
