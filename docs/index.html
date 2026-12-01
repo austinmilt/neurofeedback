@@ -1,0 +1,649 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>nfsim: choosing neurofeedback rules with a simulated patient</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="site">
+  <div class="bar">
+    <a class="brand" href="index.html">nfsim</a>
+    <nav aria-label="Site"><a href="index.html" aria-current="page">Overview</a><a href="results.html">Results</a><a href="evaluation.html">Full tables</a><a href="design.html">Design</a><a href="getting-started.html">Getting started</a><a href="replay.html" class="ext">Replay</a><a href="https://github.com/austinmilt/neurofeedback" class="ext">GitHub</a></nav>
+  </div>
+</header>
+<main class="prose overview">
+<h1>nfsim: choosing neurofeedback rules with a simulated patient</h1>
+<p>Neurofeedback lets a person watch a game driven by their own brain activity
+and, with practice, learn to steer that activity on their own. How well it
+works depends on the feedback rule (how often to reward, how strongly, whether
+to penalise), and that rule is usually fixed by hand and the same for
+everyone. This project builds a simulated patient whose true learning,
+fatigue and "cheating" are known exactly, uses it to test an algorithm that
+picks the rule for each person from what a clinic could actually measure, and
+compares that algorithm with the standard clinical rule, random trial and
+error, and an all-knowing oracle. Everything here is simulated; none of it is
+evidence about real people, and none of it should be used to treat anyone.</p>
+<p class="repo-link">Code, data and full documentation: <a href="https://github.com/austinmilt/neurofeedback">github.com/austinmilt/neurofeedback</a>. Free to use under the <a href="https://github.com/austinmilt/neurofeedback/blob/HEAD/LICENSE">MIT No Attribution</a> license.</p>
+<details class="toc"><summary>On this page</summary><ul><li><a href="#abstract">Abstract</a></li><li><a href="#1-the-problem">1. The problem</a></li><li><a href="#2-the-solution-how-the-algorithm-picks-a-rule">2. The solution: how the algorithm picks a rule</a></li><li><a href="#3-methodology-the-simulated-patient-and-how-we-tested">3. Methodology: the simulated patient and how we tested</a></li><li><a href="#4-results">4. Results</a></li><li><a href="#5-caveats-and-conclusions">5. Caveats and conclusions</a></li><li><a href="#6-where-to-go-next">6. Where to go next</a></li></ul></details>
+<p class="eyebrow" id="simple-overview">Simple overview</p>
+<h2 id="teaching-a-brain-to-steer-itself-choosing-neurofeedback-rules-with-a-simulated-patient">Teaching a brain to steer itself: choosing neurofeedback rules with a simulated patient</h2>
+<p><em>A plain-language guide to this repository, written like a short journal
+article. It assumes first-year calculus, a little probability, and some
+programming, but no neuroscience or machine learning. Reading time: about 25
+minutes.</em></p>
+<blockquote>
+<p><strong>Everything here is simulated.</strong> No real people or brain recordings were
+used, and nothing in this repository should be used to treat anyone. It is a
+sandbox for testing ideas before they get anywhere near a person.</p>
+</blockquote>
+<hr />
+<h3 id="abstract">Abstract</h3>
+<p>In <strong>neurofeedback</strong>, a person watches a game that is driven by a measurement
+of their own brain activity. When the measurement moves in a desired
+direction, the game rewards them. Over many sessions some people learn to
+control that measurement voluntarily. The technique depends on a <strong>feedback
+rule</strong>: how hard it is to earn a reward, how bright and loud the rewards are,
+whether "bad" moments are punished, and so on. These rules are usually fixed
+by hand and are the same for everyone.</p>
+<p>We asked whether an algorithm could instead <em>learn the best rule for each
+person</em>, using only what can actually be measured during a session. Testing
+that on real people is slow, expensive and risky, so we built a simulated
+subject in which the true quantities, such as how much the person has really
+learned or how tired they are, are known exactly. That lets us grade any
+rule-choosing strategy against the truth.</p>
+<p>Our algorithm is a cautious form of <strong>Bayesian optimisation</strong> that starts from
+what worked for previous (simulated) people and adjusts to each new one. On 60
+simulated subjects it brought people closer to the healthy target than the
+standard clinical rule (by 0.29 units; the units are explained below) and
+closer than random trial and error (by 0.08), while causing the least
+fatigue. It got roughly three quarters of the way from the standard rule to an
+all-knowing "oracle". The advantage held up when we deliberately changed how
+the simulated brains work.</p>
+<p>We also found two warnings. First, the measurements a real study would rely
+on are so noisy that they could barely tell the strategies apart. Second, the
+benefit came almost entirely from the knowledge borrowed from previous
+subjects, not from tuning to the individual.</p>
+<hr />
+<h3 id="1-the-problem">1. The problem</h3>
+<h4 id="11-what-neurofeedback-is">1.1 What neurofeedback is</h4>
+<p>Imagine a sensor that reads one number from your brain ten times per second,
+for example the strength of a particular brain rhythm. Call it the
+<strong>signal</strong>. You play a simple game. When the signal is high, a picture gets
+brighter and a tone plays. Nobody tells you <em>how</em> to raise the signal; you
+just try things and notice what earns the bright picture. That trial-and-error
+learning from rewards is called <strong>operant conditioning</strong>, and it is how
+animals learn to press levers for food.</p>
+<p>The hope is that, after enough sessions, you can move the signal into a
+<strong>healthy band</strong> on your own, <em>without</em> the game. That transferred ability is
+the whole point. It is measured with <strong>transfer probes</strong>: short periods where
+the game is switched off and you are asked to do whatever you learned.</p>
+<h4 id="12-why-it-is-hard-three-effects-mixed-together">1.2 Why it is hard: three effects mixed together</h4>
+<p>The signal you see during a session is the sum of three different things,
+and they are easy to confuse:</p>
+<ol>
+<li><strong>Spontaneous activity.</strong> The brain signal wanders on its own. It has
+      <em>inertia</em>: if it is high now, it will probably still be high a moment
+      later, and that dependence fades over time. On top of this there is slow
+      drift (the signal's baseline creeps up or down over minutes) and random
+      noise.</li>
+<li><strong>Facilitation.</strong> The game's lights and sounds push the signal around
+      directly, the way a sudden noise makes your heart jump. This happens
+      whether or not the stimulus was earned. It arrives after a short delay and
+      saturates: doubling the brightness does not double the effect.</li>
+<li><strong>Learning.</strong> Real skill: a slowly growing ability to steer the signal on
+      purpose. This is the only one we actually care about.</li>
+</ol>
+<p>Facilitation is the trap. Because the game's own rewards push the signal up,
+a person can look great <em>during</em> a session without having learned anything.
+That is why the goal is measured on the no-feedback probes, where
+facilitation is absent.</p>
+<h4 id="13-complications">1.3 Complications</h4>
+<ul>
+<li><strong>Fatigue.</strong> Intense, bright, loud feedback is tiring, and tired people
+    learn less.</li>
+<li><strong>Shortcuts.</strong> People can find cheats that raise the measured number
+    without the intended brain state, such as tensing a muscle or moving their
+    eyes. These show up, imperfectly, on a separate <strong>artifact channel</strong>. If
+    cheating is rewarded, people do more of it.</li>
+<li><strong>People differ.</strong> Some learn fast, some slowly, and some (here, about one
+    in five) not at all. Each person has their own ideal reward rate, their
+    own sensitivity to fatigue, and their own preference for visual vs sound
+    feedback.</li>
+<li><strong>The target is a band, not "as high as possible."</strong> Overshooting the
+    healthy range is as bad as falling short.</li>
+</ul>
+<h4 id="14-the-objective">1.4 The objective</h4>
+<blockquote>
+<p>For each new person, choose the feedback rule block by block so that, at
+the end of training, their <em>unassisted</em> (probe) brain signal is as close as
+possible to the centre of the healthy band, while keeping fatigue and
+artifact (cheating) rates below safety limits.</p>
+</blockquote>
+<p>The crucial constraint is that the algorithm may use <strong>only what a real
+clinic could measure</strong>: the signal, the artifact channel, the rewards it gave,
+and the person's own tiredness rating (0 to 10) after each block. It may never
+peek at the simulation's hidden truth, such as how much skill the person
+really has.</p>
+<h4 id="15-major-assumptions">1.5 Major assumptions</h4>
+<ul>
+<li>One brain measurement drives the game (the code also supports several, but
+    the game uses one combination of them).</li>
+<li>Learning happens only when reward is <strong>contingent</strong>: it must actually
+    follow the person's own brain state. Rewards that arrive at random teach
+    nothing.</li>
+<li>Learning works best at a moderate reward rate. Too rare is discouraging, and
+    too common is uninformative. This gives an "inverted U" shape with a
+    different peak for each person.</li>
+<li>Fatigue builds with how intense the feedback is and fades with rest and
+    overnight.</li>
+<li>Skill fades slowly (forgetting), within a day and between days.</li>
+<li>The population of people follows known ranges for all of these quantities
+    (DESIGN.md §2.3 lists every one).</li>
+</ul>
+<hr />
+<h3 id="2-the-solution-how-the-algorithm-picks-a-rule">2. The solution: how the algorithm picks a rule</h3>
+<h4 id="21-what-a-rule-is">2.1 What a "rule" is</h4>
+<p>A rule has six adjustable knobs:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>knob</th>
+<th>what it does</th>
+<th>range</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>target reward rate</td>
+<td>fraction of time the person should be rewarded; the reward threshold moves automatically to keep this rate</td>
+<td>10–90%</td>
+</tr>
+<tr>
+<td>gain</td>
+<td>how quickly the reward gets bigger as the signal rises above threshold</td>
+<td>0.5–5</td>
+</tr>
+<tr>
+<td>penalty weight</td>
+<td>how much the display dims when the signal is well below threshold (0 = no penalty)</td>
+<td>0–1</td>
+</tr>
+<tr>
+<td>smoothing window</td>
+<td>how many recent samples are averaged before comparing to the threshold</td>
+<td>0.1–2 seconds</td>
+</tr>
+<tr>
+<td>visual intensity</td>
+<td>brightness of the reward display</td>
+<td>0.1–1</td>
+</tr>
+<tr>
+<td>audio intensity</td>
+<td>loudness of the reward sound</td>
+<td>0–1</td>
+</tr>
+</tbody>
+</table></div>
+<p>Two rules are always on: no reward during moments flagged as artifacts (so
+cheating is not paid), and no reward above the healthy band.</p>
+<p>The <strong>standard clinical rule</strong> ("auto-threshold at 70%") fixes the target
+rate at 70% and uses one default setting for every other knob, for everyone.</p>
+<h4 id="22-the-core-idea-learn-a-map-from-rule-to-progress">2.2 The core idea: learn a map from rule to progress</h4>
+<p>Every training block gives one noisy data point: "I used rule <em>x</em>, and the
+person's probe score went up by <em>y</em>." If we could draw a map of <em>expected
+improvement for every possible rule</em>, we would just pick the best spot on
+the map. We cannot see the map, but we can estimate it from the data points
+collected so far.</p>
+<p>That estimating tool is a <strong>Gaussian process (GP)</strong>. You can think of a GP as
+a very flexible curve-fitter that also says <em>how unsure it is</em> everywhere.
+Near rules we have tried, it is fairly confident. Far from them, it admits
+ignorance. Its one built-in assumption is smoothness: similar rules should
+give similar results.</p>
+<p><strong>Bayesian optimisation</strong> uses that map plus its uncertainty to choose the
+next rule. It balances two motives:</p>
+<ul>
+<li><em>exploit</em>: try the rule the map currently thinks is best;</li>
+<li><em>explore</em>: try a rule we are unsure about, because it might be better.</li>
+</ul>
+<p>Our scoring formula is</p>
+<pre><code>score(rule) = −(expected distance from the band centre after this block)
+              + β × (uncertainty about this rule)
+</code></pre>
+<p>The first term rewards rules predicted to move the person toward the target.
+The second term, weighted by a constant β, rewards curiosity. Using "distance
+to the band centre" instead of "how high" means that a person who is already
+in the band is not pushed past it.</p>
+<h4 id="23-three-refinements-that-matter">2.3 Three refinements that matter</h4>
+<p><strong>(a) Safety first.</strong> We fit two more GP maps, one predicting how much the
+tiredness rating will rise and one predicting the artifact rate. A rule is
+allowed only if a <em>pessimistic</em> prediction (best guess plus a margin of
+uncertainty) stays under the limits: a rating of 6/10 for fatigue and 15% for
+artifacts. If no rule is safe, the algorithm gives the person a rest block
+instead. That is why the method is called <em>safe</em> Bayesian optimisation.</p>
+<p><strong>(b) Context.</strong> The best rule depends on the person's current state, so the
+map also takes as input their latest tiredness rating and their latest probe
+score. This makes it a <em>contextual</em> optimiser.</p>
+<p><strong>(c) Borrowing from previous people: the hierarchical prior.</strong> A brand-new
+person has no data, so their map would start out flat and useless. Instead we
+first run 30 <em>training</em> subjects (separate from the ones we test on) with
+random rules, pool their results, and fit a simple population-wide trend,
+roughly "rules like this tend to help most people." Each new person's map
+starts from that population trend and is then corrected by their own data.
+Statisticians call this <em>hierarchical</em> because there are two levels: the
+population and the individual. As we will see, this turned out to be the most
+important ingredient.</p>
+<h4 id="24-handling-noisy-measurements-honestly">2.4 Handling noisy measurements honestly</h4>
+<p>A probe score is a 30-second average of a jittery signal, and its random
+error is about as large as a whole block's worth of real learning. Two
+details keep the algorithm from fooling itself:</p>
+<ul>
+<li>Improvement is measured as (probe after the block) − (probe before it).
+    Consecutive blocks share a probe, so their errors are linked; for example,
+    a lucky high probe makes one block look good and the next look bad. The GP
+    models that link explicitly instead of assuming independent errors.</li>
+<li>The size of the probe noise is estimated from the person's resting data by
+    the identification module (Section 3.4), rather than guessed.</li>
+</ul>
+<hr />
+<h3 id="3-methodology-the-simulated-patient-and-how-we-tested">3. Methodology: the simulated patient and how we tested</h3>
+<h4 id="31-why-simulate">3.1 Why simulate?</h4>
+<p>To grade a strategy, you need to know the right answer. In a real person you
+can never see true skill, only noisy probes. In a simulation we write down
+the "true" brain, so we can measure exactly how much each strategy helped.
+The price is that the conclusions are only as good as the simulated brain
+(Section 5).</p>
+<h4 id="32-the-simulated-subject">3.2 The simulated subject</h4>
+<p>The subject is updated at two speeds.</p>
+<p><strong>Fast (ten times per second).</strong> The observed signal is a sum of parts:</p>
+<pre><code>observed = baseline + spontaneous + facilitation + voluntary control
+           + drift + shortcut + blink leakage + measurement noise
+</code></pre>
+<ul>
+<li><em>Spontaneous</em> activity is an <strong>autoregressive</strong> process: each value is a
+    weighted sum of the last few values plus a random kick. Weights shrink for
+    older values, which is the "inertia that fades over time" from 1.2.</li>
+<li><em>Facilitation</em> is the response to the game's lights and sounds after a
+    delay of 0.1 to 0.5 seconds. It ramps up smoothly and saturates.</li>
+<li><em>Voluntary control</em> equals the person's current skill (when they are
+    trying), slightly reduced by fatigue.</li>
+<li><em>Shortcut</em> episodes switch on and off at random. How often they happen
+    depends on a hidden "cheating tendency". Each episode raises the signal and
+    also the artifact channel.</li>
+</ul>
+<p><strong>Slow (after each block of about a minute and a half).</strong></p>
+<ul>
+<li>
+<p><strong>Learning.</strong> Skill grows in proportion to the <em>correlation</em> between the
+    rewards given and the person's own internal brain state shortly before
+    each reward. This one design choice does a lot of work:</p>
+<ul>
+<li>If rewards follow the brain (real feedback), the correlation is positive
+    and skill grows.</li>
+<li>If rewards are random or replayed from another session ("yoked"), the
+    correlation is about zero and nothing is learned, even though
+    facilitation still happens.</li>
+<li>Rewards triggered by noise or cheating do not correlate with the true
+    brain state, so they teach less.</li>
+<li>If the person overshoots the band, rewards (which stop above the band)
+    become <em>anti</em>-correlated with high brain states, and skill is pulled back
+    down.</li>
+</ul>
+<p>The amount learned is then scaled by the inverted U in reward rate, by how
+noticeable the feedback is, and by (1 − fatigue) raised to a power. A little
+is forgotten after every block and more between sessions.
+* <strong>Fatigue</strong> rises with feedback intensity and penalties and falls during
+rest and overnight. The person reports it as a noisy 0–10 rating; that
+rating is the only thing the algorithm sees.
+* <strong>Cheating tendency</strong> grows if cheating is paid better than honest effort,
+and slowly decays otherwise.</p>
+</li>
+</ul>
+<p><strong>A population of subjects.</strong> Every subject's 50-odd parameters are drawn at
+random from ranges (DESIGN.md §2.3). One in five subjects is a non-learner.</p>
+<h4 id="33-sessions">3.3 Sessions</h4>
+<p>Each simulated person does 10 sessions of about 15 minutes each:</p>
+<pre><code>rest 60 s → probe 30 s → [random-stimulus test 45 s, every 3rd session] →
+6 × (feedback 90 s → probe 30 s), with a yoked block + probe in every 2nd session →
+rest 30 s
+</code></pre>
+<ul>
+<li><strong>Rest</strong> blocks give a baseline. The signal is measured relative to it, in
+    "resting standard deviations", or <strong>z units</strong>: a value of 1 means one
+    typical resting fluctuation above the resting average. All results below
+    are in these units.</li>
+<li><strong>Probes</strong> measure skill without feedback.</li>
+<li><strong>Random-stimulus</strong> blocks flash lights and sounds at random. Since this
+    has nothing to do with the brain, any response must be facilitation.</li>
+<li><strong>Yoked</strong> blocks replay an earlier feedback block's lights and sounds. The
+    person <em>thinks</em> it is feedback, but it is not linked to their brain, so it
+    gives facilitation with no learning.</li>
+</ul>
+<p>The algorithm's only decision is which rule to use in each of the 60 feedback
+blocks (or whether to rest instead).</p>
+<h4 id="34-the-identification-module-untangling-the-three-effects">3.4 The identification module: untangling the three effects</h4>
+<p>Before trusting any measurement, we need to know which of the three effects
+we are looking at. Using only observable data, the module estimates:</p>
+<ul>
+<li><strong>Spontaneous dynamics</strong>, from rest blocks. It fits the autoregressive model
+    plus measurement noise by working in the frequency domain (how much the
+    signal wiggles at each speed) and picks how many past values to use with a
+    standard penalty for complexity.</li>
+<li><strong>Facilitation</strong>, from random-stimulus blocks: how big, how delayed and how
+    saturating the response to lights and sounds is.</li>
+<li><strong>Learning</strong>: average probe improvement around real feedback blocks
+    compared with around yoked blocks.</li>
+<li><strong>Drift</strong>: how much the resting baseline moves within and between sessions.</li>
+</ul>
+<p>It also includes a teaching demonstration of a classic statistical trap,
+<strong>regression to the mean</strong>. Suppose you penalise the person whenever the
+signal dips low, and afterwards the signal goes back up. Did the penalty
+work? Not necessarily: a signal that just hit an unusually low point will
+tend to drift back up anyway. The module computes this naive "before/after"
+estimate, and also a fair estimate in which penalties are switched on or off
+<em>by coin flip</em> in each block and the two groups are compared.</p>
+<h4 id="35-the-competitors-benchmarks">3.5 The competitors (benchmarks)</h4>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>strategy</th>
+<th>description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>fixed</strong></td>
+<td>threshold set once in the first session and never moved; default knobs</td>
+</tr>
+<tr>
+<td><strong>auto70</strong></td>
+<td>the standard clinical rule: threshold adapts to keep a 70% reward rate; default knobs</td>
+</tr>
+<tr>
+<td><strong>random</strong></td>
+<td>random rules for the first third of blocks, then repeat the best one seen</td>
+</tr>
+<tr>
+<td><strong>BO, no prior</strong></td>
+<td>our optimiser, without the population knowledge</td>
+</tr>
+<tr>
+<td><strong>BO</strong></td>
+<td>our full optimiser</td>
+</tr>
+<tr>
+<td><strong>oracle</strong></td>
+<td>a cheater by design: it can see the true parameters and current state, tries every candidate rule on a copy of the simulated person, and picks the one that helps most in the next block. This is the "best realistic case" yardstick.</td>
+</tr>
+</tbody>
+</table></div>
+<h4 id="36-keeping-the-optimiser-honest">3.6 Keeping the optimiser honest</h4>
+<p>Since the simulation contains hidden truth, we made sure the optimiser cannot
+touch it, in three independent ways:</p>
+<ol>
+<li>A <strong>runtime guard</strong>: any attempt by a strategy to read hidden values while
+      choosing a rule raises an error. A test proves this guard catches a
+      deliberately cheating strategy.</li>
+<li>A <strong>code scan</strong> confirms that the optimiser's source files never mention
+      the simulated subject or its hidden variables.</li>
+<li>A <strong>live trace</strong> records every read of a hidden variable during a full
+      run and checks that none came from optimiser code.</li>
+</ol>
+<h4 id="37-how-we-measured-performance">3.7 How we measured performance</h4>
+<ul>
+<li><strong>Test subjects:</strong> 60 new simulated people, none of whom were used to build
+    the population prior. Each was run 3 times with different random noise
+    ("seeds"), with every strategy facing exactly the same people and the same
+    noise, so comparisons are like-for-like.</li>
+<li><strong>Main score: true band distance</strong> = |true final skill − centre of the
+    band|, in z units. Lower is better. It uses hidden truth, which is fine
+    because grading happens <em>after</em> the run.</li>
+<li><strong>Regret</strong> = a strategy's band distance minus the oracle's on the same
+    person. Zero means as good as the oracle.</li>
+<li><strong>Confidence intervals</strong> (the [low, high] ranges) come from the
+    <strong>bootstrap</strong>: we re-sample the 60 subjects with replacement thousands of
+    times and see how much the average moves. A 95% interval that excludes zero
+    means the difference is very unlikely to be a fluke of which subjects we
+    happened to draw.</li>
+<li><strong>Robustness test:</strong> 30 more subjects from a <em>structurally different</em> brain
+    model. That model has wilder noise, a slow facilitation component that
+    leaks into the probes, habituation to the stimuli, a different shape for
+    the reward-rate curve, and day-to-day mood swings. The optimiser and its
+    population prior were <em>not</em> changed for this test.</li>
+</ul>
+<hr />
+<h3 id="4-results">4. Results</h3>
+<h4 id="41-main-comparison">4.1 Main comparison</h4>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>strategy</th>
+<th>true band distance (lower = better)</th>
+<th>regret vs oracle</th>
+<th>fatigue (minutes × level)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>fixed</td>
+<td>0.96 [0.91, 1.01]</td>
+<td>0.51</td>
+<td>41.7</td>
+</tr>
+<tr>
+<td>auto70 (standard)</td>
+<td>0.83 [0.78, 0.90]</td>
+<td>0.38</td>
+<td>39.7</td>
+</tr>
+<tr>
+<td>random</td>
+<td>0.62 [0.54, 0.71]</td>
+<td>0.17</td>
+<td>30.2</td>
+</tr>
+<tr>
+<td>BO, no prior</td>
+<td>0.66 [0.57, 0.75]</td>
+<td>0.21</td>
+<td>28.6</td>
+</tr>
+<tr>
+<td><strong>BO</strong></td>
+<td><strong>0.54 [0.45, 0.63]</strong></td>
+<td><strong>0.09</strong></td>
+<td><strong>26.4</strong></td>
+</tr>
+<tr>
+<td>oracle</td>
+<td>0.45 [0.36, 0.56]</td>
+<td>0</td>
+<td>30.1</td>
+</tr>
+</tbody>
+</table></div>
+<p>Head-to-head on the same people and noise:</p>
+<ul>
+<li>BO vs the standard rule: BO ends <strong>0.29 [0.24, 0.35]</strong> closer to the band.</li>
+<li>BO vs random search: <strong>0.08 [0.05, 0.12]</strong> closer.</li>
+<li>BO without the prior vs random search: <strong>−0.04 [−0.08, 0.01]</strong>, which is no
+    real difference.</li>
+</ul>
+<p><strong>How to read this.</strong> A typical person starts about 1 to 1.5 z units below
+the band centre. The standard rule closes a modest part of that gap; BO
+closes considerably more, gets within 0.09 of the oracle, and tires people
+the least.</p>
+<h4 id="42-robustness">4.2 Robustness</h4>
+<p>On the structurally different brains, BO's regret was 0.08 [0.04, 0.12]. It
+still beat the standard rule (by 0.32) and random search (by 0.12). The
+optimiser's advantage did not depend on the simulated brain matching the
+assumptions it was built with, at least for these particular changes.</p>
+<h4 id="43-what-the-optimiser-learned-to-do">4.3 What the optimiser learned to do</h4>
+<p>Compared with the standard rule, BO tended to choose a <strong>lower target reward
+rate</strong> (around 30–50% instead of 70%), <strong>gentler intensity</strong>, often <strong>no
+sound</strong>, and <strong>longer smoothing</strong>. The oracle made similar choices. In this
+simulated world the standard rule over-rewards and over-stimulates, and the
+resulting fatigue suppresses learning.</p>
+<figure class="replay">
+    <iframe src="replay.html#t=7700&amp;win=session" title="Replay: standard rule vs optimiser on one simulated subject" loading="lazy"></iframe>
+    <figcaption>
+        <strong>Replay.</strong> One simulated subject, session 9 of 10: the standard
+        70% rule (left) against the optimiser (right) on the same subject and the
+        same noise. Press Play, change the speed or window, or drag the scrubber.
+        The dashed amber boxes are the hidden ground truth (true skill and fatigue)
+        that the optimiser never sees; untick "Show ground truth" to see only what
+        it sees. <a href="replay.html#t=7700&amp;win=session">Open the replay full screen</a>.
+    </figcaption>
+</figure>
+
+<h4 id="44-the-identification-module">4.4 The identification module</h4>
+<ul>
+<li>Spontaneous dynamics were recovered well: the noise level was typically
+    within 2%.</li>
+<li>Facilitation was poorly recovered from the 7.5 minutes of random-stimulus
+    data each person gets (typical error 0.28), and the module's own error bars
+    were about 1.5 times too optimistic. It needed about 40 minutes of such
+    data to become reliable. Delay and ramp-up time could not be told apart;
+    only their sum could.</li>
+<li><strong>Regression to the mean, demonstrated:</strong> the naive before/after analysis
+    said "penalising low values works" for all 30 subjects tested (an average
+    jump of +0.56). The coin-flip comparison gave +0.015, close to zero. But
+    24 of those 30 subjects <em>did</em> truly learn a little from penalties, and the
+    coin-flip study was too small to detect that. A result of "no detectable
+    effect" is not the same as "no effect".</li>
+</ul>
+<hr />
+<h3 id="5-caveats-and-conclusions">5. Caveats and conclusions</h3>
+<h4 id="51-what-we-conclude">5.1 What we conclude</h4>
+<ol>
+<li><strong>Personalised, safety-constrained rule selection can beat a
+      one-size-fits-all rule</strong>, in this simulated world, by a clear margin and
+      with less fatigue.</li>
+<li><strong>Most of the gain came from pooling knowledge across people.</strong> Tuning to
+      an individual from scratch is nearly hopeless when each block's effect is
+      smaller than the measurement noise. A good population starting point made
+      the difference.</li>
+<li><strong>Measure the right thing.</strong> In-session performance is inflated by
+      facilitation, and naive before/after comparisons are biased by regression
+      to the mean. Probes and randomised comparisons are necessary, and they are
+      expensive in data.</li>
+</ol>
+<h4 id="52-caveats-read-these-before-believing-anything-above">5.2 Caveats (read these before believing anything above)</h4>
+<ul>
+<li><strong>The noisy-measurement problem is serious.</strong> The score a real clinic could
+    compute (probe gain from first to last session) was almost the same for
+    random search, BO and the oracle: 0.30, 0.31 and 0.32. The differences in
+    Section 4 are visible only because the simulation reveals the truth. A real
+    trial would need many more people to see them.</li>
+<li><strong>The learning rule is our invention.</strong> It makes long smoothing windows
+    look cheap. In real learning, delayed or blurred feedback probably costs
+    more. Of all the specific recommendations, "smooth heavily" is the one we
+    trust least.</li>
+<li><strong>The "best reward rate" is partly an artefact.</strong> The preference for low
+    target rates comes partly from the correlation-based learning rule and
+    partly from the stated inverted U. The direction is plausible; the exact
+    numbers are not.</li>
+<li><strong>Fatigue is a single number</strong> that depends simply on brightness and
+    loudness. Real fatigue, boredom and motivation are far richer.</li>
+<li><strong>Cheating is simple.</strong> Shortcuts have one signature in one channel. The
+    optimiser actually allowed slightly more undetected cheating than the
+    oracle did, because it can only control what it can see.</li>
+<li><strong>Training and test people come from the same population.</strong> A real clinic
+    whose patients differ from the training population would erode the main
+    advantage.</li>
+<li><strong>The oracle only looks one block ahead</strong>, so the true best possible
+    strategy is somewhat better than our yardstick.</li>
+</ul>
+<h4 id="53-bottom-line">5.3 Bottom line</h4>
+<p>This is a useful <em>testbed</em>. It shows where an adaptive approach could help,
+what data you would need, and which traps to avoid. It is <strong>not</strong> evidence
+that any rule works on real people.</p>
+<hr />
+<h3 id="6-where-to-go-next">6. Where to go next</h3>
+<p><strong>Read, in this order:</strong></p>
+<ol>
+<li><a href="results.html">RESULTS.md</a>: the same findings, shorter and more technical.</li>
+<li><a href="evaluation.html">results/evaluation.md</a>: every number, with confidence intervals, for both
+      subject populations.</li>
+<li><a href="design.html">DESIGN.md</a>: all the equations, every parameter range, the log format, and
+      the list of deliberate departures from the original specification.</li>
+<li><a href="getting-started.html">README.md</a>: how to install and run everything.</li>
+</ol>
+<p><strong>See it happen.</strong> Open <a href="replay.html">results/compare_s10000_auto70_vs_bo.html</a> in a
+browser. It replays one simulated person under the standard rule (left) and
+under BO (right), on a shared timeline. Press Play, change the speed, or drag
+the scrubber. The orange-boxed panels show the hidden truth (skill and
+fatigue). Use the checkbox to hide them and see what the algorithm sees.</p>
+<p><strong>Run it yourself</strong> (after following the README's install step):</p>
+<pre><code class="language-sh">python -m nfsim simulate --policy auto70 --subject 3 --out runs/a.nflog.json.gz
+python -m nfsim replay runs/a.nflog.json.gz -o runs/a.html
+python -m nfsim identify runs/a.nflog.json.gz --recovery
+python -m nfsim evaluate --out results --workers 8      # the full study, a few minutes
+python -m pytest                                        # all checks
+</code></pre>
+<p><strong>Code map</strong> (in <code>nfsim/</code>):</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>if you want to understand...</th>
+<th>open</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>the simulated brain</td>
+<td><code>subject.py</code> (slow updates in <code>finish_block</code>), <code>kernel.py</code> (the 10 Hz loop)</td>
+</tr>
+<tr>
+<td>session structure</td>
+<td><code>session.py</code></td>
+</tr>
+<tr>
+<td>the optimiser</td>
+<td><code>policies/bo.py</code>, <code>gp.py</code>, <code>policies/prior.py</code></td>
+</tr>
+<tr>
+<td>the benchmarks</td>
+<td><code>policies/baselines.py</code>, <code>policies/oracle.py</code></td>
+</tr>
+<tr>
+<td>untangling the three effects</td>
+<td><code>identify.py</code></td>
+</tr>
+<tr>
+<td>how strategies are graded</td>
+<td><code>evaluate.py</code></td>
+</tr>
+<tr>
+<td>every tunable number</td>
+<td><code>config.py</code></td>
+</tr>
+<tr>
+<td>the behavioural checks</td>
+<td><code>tests/</code> (start with <code>test_subject.py</code>, then <code>test_identify.py</code>)</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Background reading</strong> (search these terms):</p>
+<ul>
+<li><em>Operant conditioning</em> and <em>neurofeedback</em> for the core idea.</li>
+<li><em>Autoregressive models</em>, chapter 1 of any time-series textbook.</li>
+<li><em>Gaussian processes</em> and <em>Bayesian optimisation</em>: "A Tutorial on Bayesian
+    Optimization" (Frazier, 2018) is approachable.</li>
+<li><em>Safe Bayesian optimisation</em> (SafeOpt, Sui et al., 2015).</li>
+<li><em>Hierarchical / multilevel models</em>, for the population prior.</li>
+<li><em>Regression to the mean</em> and <em>randomised controlled trials</em>, for why the
+    coin-flip comparison matters.</li>
+<li><em>The bootstrap</em> (Efron), for the confidence intervals.</li>
+</ul>
+</main>
+<footer class="site">
+  <p>Research sandbox. All data are simulated; not clinical software.
+  Source: <a href="https://github.com/austinmilt/neurofeedback">github.com/austinmilt/neurofeedback</a>
+  (MIT No Attribution license).
+  This site is generated from the repository's Markdown by <code>tools/build_site.py</code>.</p>
+</footer>
+</body>
+</html>

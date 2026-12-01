@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>nfsim evaluation | nfsim</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="site">
+  <div class="bar">
+    <a class="brand" href="index.html">nfsim</a>
+    <nav aria-label="Site"><a href="index.html">Overview</a><a href="results.html">Results</a><a href="evaluation.html" aria-current="page">Full tables</a><a href="design.html">Design</a><a href="getting-started.html">Getting started</a><a href="replay.html" class="ext">Replay</a><a href="https://github.com/austinmilt/neurofeedback" class="ext">GitHub</a></nav>
+  </div>
+</header>
+<main class="prose">
+<h1 id="nfsim-evaluation">nfsim evaluation</h1>
+
+<p>Config digest <code>c801d88031bd</code>. Population prior trained on 30 subjects disjoint from both test cohorts. Wall time 3.3 min.</p>
+<h3 id="standard-subjects-model-family-the-optimizer-was-designed-for">Standard subjects (model family the optimizer was designed for)</h3>
+<p>60 subjects (46 learners), seeds [0, 1, 2]; mean with 95% subject-cluster bootstrap CI.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>policy</th>
+<th>transfer gain (z, higher better)</th>
+<th>true band distance (z, lower better)</th>
+<th>probe band distance (z)</th>
+<th>regret vs oracle (z)</th>
+<th>regret, learners only (z)</th>
+<th>fatigue-minutes</th>
+<th>artifact rate</th>
+<th>true shortcut fraction</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>fixed</td>
+<td>0.05 [0.01, 0.10]</td>
+<td>0.96 [0.91, 1.01]</td>
+<td>0.97 [0.92, 1.04]</td>
+<td>0.51 [0.42, 0.58]</td>
+<td>0.66 [0.61, 0.71]</td>
+<td>41.7 [39.5, 43.9]</td>
+<td>0.058 [0.053, 0.063]</td>
+<td>0.013 [0.008, 0.018]</td>
+</tr>
+<tr>
+<td>auto70</td>
+<td>0.13 [0.09, 0.17]</td>
+<td>0.83 [0.78, 0.90]</td>
+<td>0.86 [0.80, 0.92]</td>
+<td>0.38 [0.31, 0.45]</td>
+<td>0.50 [0.45, 0.55]</td>
+<td>39.7 [37.6, 41.9]</td>
+<td>0.058 [0.053, 0.064]</td>
+<td>0.015 [0.009, 0.021]</td>
+</tr>
+<tr>
+<td>random</td>
+<td>0.30 [0.24, 0.36]</td>
+<td>0.62 [0.54, 0.71]</td>
+<td>0.65 [0.57, 0.74]</td>
+<td>0.17 [0.13, 0.21]</td>
+<td>0.22 [0.18, 0.27]</td>
+<td>30.2 [28.5, 32.0]</td>
+<td>0.060 [0.055, 0.065]</td>
+<td>0.023 [0.014, 0.032]</td>
+</tr>
+<tr>
+<td>bo_flat</td>
+<td>0.28 [0.22, 0.34]</td>
+<td>0.66 [0.57, 0.75]</td>
+<td>0.69 [0.61, 0.79]</td>
+<td>0.21 [0.16, 0.25]</td>
+<td>0.27 [0.23, 0.31]</td>
+<td>28.6 [27.0, 30.4]</td>
+<td>0.061 [0.055, 0.067]</td>
+<td>0.021 [0.014, 0.030]</td>
+</tr>
+<tr>
+<td>bo</td>
+<td>0.31 [0.24, 0.37]</td>
+<td>0.54 [0.45, 0.63]</td>
+<td>0.57 [0.49, 0.67]</td>
+<td>0.09 [0.06, 0.11]</td>
+<td>0.11 [0.09, 0.14]</td>
+<td>26.4 [24.9, 28.0]</td>
+<td>0.061 [0.055, 0.066]</td>
+<td>0.027 [0.017, 0.037]</td>
+</tr>
+<tr>
+<td>oracle</td>
+<td>0.32 [0.25, 0.38]</td>
+<td>0.45 [0.36, 0.56]</td>
+<td>0.50 [0.41, 0.60]</td>
+<td>0.00 [0.00, 0.00]</td>
+<td>0.00 [0.00, 0.00]</td>
+<td>30.1 [28.2, 32.1]</td>
+<td>0.060 [0.055, 0.065]</td>
+<td>0.022 [0.014, 0.030]</td>
+</tr>
+</tbody>
+</table></div>
+<p>Paired reduction in true band distance (z); positive means the row policy ends closer to the band than the comparator:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>policy</th>
+<th>vs auto70</th>
+<th>vs random</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>fixed</td>
+<td>-0.12 [-0.15, -0.10]</td>
+<td>-0.33 [-0.40, -0.27]</td>
+</tr>
+<tr>
+<td>auto70</td>
+<td>n/a</td>
+<td>-0.21 [-0.26, -0.16]</td>
+</tr>
+<tr>
+<td>random</td>
+<td>0.21 [0.16, 0.26]</td>
+<td>n/a</td>
+</tr>
+<tr>
+<td>bo_flat</td>
+<td>0.17 [0.12, 0.23]</td>
+<td>-0.04 [-0.08, 0.01]</td>
+</tr>
+<tr>
+<td>bo</td>
+<td>0.29 [0.24, 0.35]</td>
+<td>0.08 [0.05, 0.12]</td>
+</tr>
+<tr>
+<td>oracle</td>
+<td>0.38 [0.31, 0.45]</td>
+<td>0.17 [0.13, 0.21]</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="robustness-structurally-different-subjects-alt-same-optimizer-and-prior">Robustness: structurally different subjects (<code>alt</code>), same optimizer and prior</h3>
+<p>30 subjects (23 learners), seeds [0, 1, 2]; mean with 95% subject-cluster bootstrap CI.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>policy</th>
+<th>transfer gain (z, higher better)</th>
+<th>true band distance (z, lower better)</th>
+<th>probe band distance (z)</th>
+<th>regret vs oracle (z)</th>
+<th>regret, learners only (z)</th>
+<th>fatigue-minutes</th>
+<th>artifact rate</th>
+<th>true shortcut fraction</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>fixed</td>
+<td>0.10 [0.03, 0.17]</td>
+<td>1.09 [1.01, 1.18]</td>
+<td>0.99 [0.92, 1.07]</td>
+<td>0.56 [0.43, 0.67]</td>
+<td>0.73 [0.67, 0.78]</td>
+<td>44.1 [41.2, 47.0]</td>
+<td>0.062 [0.057, 0.068]</td>
+<td>0.019 [0.012, 0.028]</td>
+</tr>
+<tr>
+<td>auto70</td>
+<td>0.21 [0.14, 0.29]</td>
+<td>0.93 [0.85, 1.03]</td>
+<td>0.85 [0.77, 0.94]</td>
+<td>0.40 [0.31, 0.48]</td>
+<td>0.52 [0.46, 0.58]</td>
+<td>41.0 [38.2, 43.7]</td>
+<td>0.063 [0.058, 0.069]</td>
+<td>0.026 [0.017, 0.037]</td>
+</tr>
+<tr>
+<td>random</td>
+<td>0.34 [0.25, 0.43]</td>
+<td>0.73 [0.60, 0.87]</td>
+<td>0.67 [0.55, 0.81]</td>
+<td>0.20 [0.14, 0.26]</td>
+<td>0.26 [0.19, 0.33]</td>
+<td>31.8 [29.3, 34.4]</td>
+<td>0.065 [0.060, 0.070]</td>
+<td>0.040 [0.027, 0.056]</td>
+</tr>
+<tr>
+<td>bo_flat</td>
+<td>0.32 [0.22, 0.40]</td>
+<td>0.78 [0.65, 0.92]</td>
+<td>0.71 [0.59, 0.85]</td>
+<td>0.25 [0.17, 0.33]</td>
+<td>0.33 [0.24, 0.41]</td>
+<td>32.4 [29.7, 35.2]</td>
+<td>0.066 [0.060, 0.072]</td>
+<td>0.039 [0.025, 0.054]</td>
+</tr>
+<tr>
+<td>bo</td>
+<td>0.38 [0.29, 0.46]</td>
+<td>0.61 [0.47, 0.76]</td>
+<td>0.56 [0.43, 0.69]</td>
+<td>0.08 [0.04, 0.12]</td>
+<td>0.10 [0.05, 0.15]</td>
+<td>28.6 [26.4, 31.1]</td>
+<td>0.067 [0.061, 0.073]</td>
+<td>0.048 [0.032, 0.065]</td>
+</tr>
+<tr>
+<td>oracle</td>
+<td>0.40 [0.31, 0.48]</td>
+<td>0.53 [0.38, 0.69]</td>
+<td>0.49 [0.36, 0.64]</td>
+<td>0.00 [0.00, 0.00]</td>
+<td>0.00 [0.00, 0.00]</td>
+<td>31.7 [28.7, 34.6]</td>
+<td>0.065 [0.060, 0.071]</td>
+<td>0.037 [0.025, 0.052]</td>
+</tr>
+</tbody>
+</table></div>
+<p>Paired reduction in true band distance (z); positive means the row policy ends closer to the band than the comparator:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>policy</th>
+<th>vs auto70</th>
+<th>vs random</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>fixed</td>
+<td>-0.16 [-0.20, -0.11]</td>
+<td>-0.36 [-0.46, -0.26]</td>
+</tr>
+<tr>
+<td>auto70</td>
+<td>n/a</td>
+<td>-0.20 [-0.28, -0.13]</td>
+</tr>
+<tr>
+<td>random</td>
+<td>0.20 [0.13, 0.28]</td>
+<td>n/a</td>
+</tr>
+<tr>
+<td>bo_flat</td>
+<td>0.15 [0.08, 0.22]</td>
+<td>-0.05 [-0.13, 0.02]</td>
+</tr>
+<tr>
+<td>bo</td>
+<td>0.32 [0.24, 0.40]</td>
+<td>0.12 [0.06, 0.18]</td>
+</tr>
+<tr>
+<td>oracle</td>
+<td>0.40 [0.31, 0.49]</td>
+<td>0.20 [0.13, 0.26]</td>
+</tr>
+</tbody>
+</table></div>
+</main>
+<footer class="site">
+  <p>Research sandbox. All data are simulated; not clinical software.
+  Source: <a href="https://github.com/austinmilt/neurofeedback">github.com/austinmilt/neurofeedback</a>
+  (MIT No Attribution license).
+  This site is generated from the repository's Markdown by <code>tools/build_site.py</code>.</p>
+</footer>
+</body>
+</html>

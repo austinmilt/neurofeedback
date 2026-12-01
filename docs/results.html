@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Results | nfsim</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="site">
+  <div class="bar">
+    <a class="brand" href="index.html">nfsim</a>
+    <nav aria-label="Site"><a href="index.html">Overview</a><a href="results.html" aria-current="page">Results</a><a href="evaluation.html">Full tables</a><a href="design.html">Design</a><a href="getting-started.html">Getting started</a><a href="replay.html" class="ext">Replay</a><a href="https://github.com/austinmilt/neurofeedback" class="ext">GitHub</a></nav>
+  </div>
+</header>
+<main class="prose">
+<h1 id="results">Results</h1>
+<details class="toc"><summary>On this page</summary><ul><li><a href="#what-the-optimizer-beats">What the optimizer beats</a></li><li><a href="#what-it-does-not-beat-or-does-not-do">What it does not beat, or does not do</a></li><li><a href="#where-the-simulation-is-most-likely-unrealistic">Where the simulation is most likely unrealistic</a></li><li><a href="#replay">Replay</a></li></ul></details>
+<p>Simulation results only; nothing here says anything about real subjects.
+Full tables with every metric are in <a href="evaluation.html">results/evaluation.md</a>
+(reproduce with <code>python -m nfsim evaluate --out results --workers 8</code>, about 3
+minutes on 16 cores). The numbers below come from that run: 60 test subjects
+(46 learners) × 3 seeds, a population prior trained on 30 disjoint subjects,
+and a robustness cohort of 30 structurally different subjects × 3 seeds.
+Intervals are 95% subject-cluster bootstrap CIs. "Band distance" is
+|true final skill − band centre| in resting-SD units (lower is better), and
+regret is that distance minus the oracle's on the same subject and seed.</p>
+<h2 id="what-the-optimizer-beats">What the optimizer beats</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>policy</th>
+<th>true band distance</th>
+<th>regret vs oracle</th>
+<th>fatigue-minutes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>fixed threshold</td>
+<td>0.96 [0.91, 1.01]</td>
+<td>0.51 [0.42, 0.58]</td>
+<td>41.7</td>
+</tr>
+<tr>
+<td>auto-threshold 70%</td>
+<td>0.83 [0.78, 0.90]</td>
+<td>0.38 [0.31, 0.45]</td>
+<td>39.7</td>
+</tr>
+<tr>
+<td>random search</td>
+<td>0.62 [0.54, 0.71]</td>
+<td>0.17 [0.13, 0.21]</td>
+<td>30.2</td>
+</tr>
+<tr>
+<td>BO, no population prior</td>
+<td>0.66 [0.57, 0.75]</td>
+<td>0.21 [0.16, 0.25]</td>
+<td>28.6</td>
+</tr>
+<tr>
+<td><strong>BO with hierarchical prior</strong></td>
+<td><strong>0.54 [0.45, 0.63]</strong></td>
+<td><strong>0.09 [0.06, 0.11]</strong></td>
+<td><strong>26.4</strong></td>
+</tr>
+<tr>
+<td>oracle</td>
+<td>0.45 [0.36, 0.56]</td>
+<td>0</td>
+<td>30.1</td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li><strong>It beats every non-oracle baseline.</strong> Paired against auto70 it ends
+    0.29 [0.24, 0.35] SD closer to the band; against random search,
+    0.08 [0.05, 0.12]. It closes about three quarters of the gap between auto70
+    and the oracle, and does so with the least fatigue of any policy, without
+    ever reading latent state.</li>
+<li><strong>The population prior is what makes it work.</strong> Without it, BO is no
+    better than random search (−0.04 [−0.08, 0.01]). With 60 blocks per
+    subject and a per-block signal-to-noise ratio well below 1, a subject's
+    own data alone cannot personalise six rule parameters. The prior supplies
+    the population-level shape (moderate intensity, low audio, longer
+    smoothing, target rate below 70%) and the subject's data refine it.</li>
+<li><strong>The ranking holds under misspecification.</strong> On <code>alt</code> subjects (heavy-tailed
+    noise, a slow facilitation component that leaks into probes, habituation,
+    a cliff-shaped reward-rate curve, session-to-session motivation), using
+    the prior trained on standard subjects, BO's regret is 0.08 [0.04, 0.12],
+    and it beats auto70 by 0.32 [0.24, 0.40] and random search by
+    0.12 [0.06, 0.18].</li>
+<li><strong>The standard 70% auto-threshold is a poor default in this model.</strong> It
+    over-rewards. Its reward rate exceeds most subjects' optimum, and its
+    intensity tires subjects, which suppresses learning.</li>
+</ul>
+<h2 id="what-it-does-not-beat-or-does-not-do">What it does not beat, or does not do</h2>
+<ul>
+<li><strong>The oracle.</strong> BO is still 0.09 SD behind a greedy one-block oracle. The
+    gap is largest for learners (0.11), because non-learners contribute zero
+    regret for every policy.</li>
+<li><strong>Observable transfer gain does not separate the policies.</strong> Last-session
+    minus first-session probe gain is 0.30 (random), 0.31 (BO) and 0.32
+    (oracle), with overlapping CIs. Probe noise is large (block-mean SD around
+    0.3), and first-session probes are a noisy baseline. The policies differ
+    clearly only on the ground-truth band distance and on the paired
+    comparisons. A real study using only this observable would need many more
+    subjects than this run has.</li>
+<li><strong>Shortcut control.</strong> BO's true shortcut fraction (0.027 [0.017, 0.037]) is a
+    little higher than the oracle's or random search's (about 0.022). Its
+    artifact constraint is on flagged samples, and shortcuts that slip under
+    the artifact threshold are invisible to it. At the default limit of 0.15
+    the safety constraints almost never bind for BO (0.01 rest blocks per
+    subject), because blinks alone flag about 6% of samples and the prior keeps
+    intensity moderate. BO without a prior rests about twice per subject,
+    because its fatigue bounds are wider.</li>
+<li><strong>Facilitation identification at the default dose.</strong> In-session ID gives
+    7.5 minutes of randomised stimulation per subject. Over 30 subjects the
+    spontaneous model is recovered well (median max ACF error 0.07, median
+    noise-SD error 2%). Facilitation gain is not: median absolute error is
+    0.28, and only 72% of estimates fall within 2 reported SEs, so the SEs are
+    about 1.5× too small because of model selection over delay, time constant
+    and saturation. Delay and time constant are not separately identifiable;
+    only their sum (latency) is reported. Recovery becomes calibrated with
+    about 40 minutes of ID data (see <code>tests/test_identify.py</code>). The optimizer
+    does not depend on these estimates. It uses only the spontaneous fit, to
+    set its probe-noise scale.</li>
+<li><strong>Penalty learning is effectively undetectable.</strong> The regression-to-the-mean
+    demonstration works: the naive before/after penalty "effect" was positive
+    for 30 of 30 subjects (mean +0.56 SD), while the block-randomised estimate
+    averaged +0.015 and its CI covered zero for 93% of subjects. But 24 of
+    those 30 subjects have a nonzero penalty learning rate. A randomised design of
+    this size cannot detect it, so a CI that covers zero should be read as "no
+    evidence", not as "no effect".</li>
+</ul>
+<h2 id="where-the-simulation-is-most-likely-unrealistic">Where the simulation is most likely unrealistic</h2>
+<ol>
+<li><strong>Learning rule.</strong> Skill grows with the correlation between feedback and
+      the subject's own neural state averaged over a 0.5 s window at a fixed
+      lag. That makes long smoothing windows (up to 2 s) cheap: both BO and the
+      oracle push the window toward its upper bound. In real operant
+      conditioning, delayed and smeared feedback probably costs more than this.
+      The model's preference for heavy smoothing is the result I would trust
+      least.</li>
+<li><strong>The reward-rate optimum is not where the parameter says.</strong> The inverted
+      U is centred at <code>r*</code>, but contingency (a point-biserial correlation) also
+      depends on reward rate, and the band cap changes the achieved rate. The
+      effective optimum therefore sits well below <code>r*</code>, and the chosen target
+      rates of 0.3–0.5 reflect that interaction. The direction is plausible;
+      the size is a modelling artefact.</li>
+<li><strong>Fatigue is one scalar driven linearly by display intensity</strong>, with
+      a noisy 0–10 rating. Real fatigue, boredom and motivation interact, have
+      long memories across days, and are not monotone in intensity. The <code>alt</code>
+      model adds session-level motivation but nothing richer.</li>
+<li><strong>Shortcuts</strong> are one Markov process with a fixed signature in one
+      artifact channel. Real artifacts (EMG, eye movement, drowsiness) have
+      distinct spectra, sometimes look like the target feature, and can be
+      learned in ways that do not show up in any single channel.</li>
+<li><strong>Stationarity within a subject.</strong> Apart from forgetting and the <code>alt</code>
+      motivation term, the parameters that make learning work (learning rate,
+      <code>r*</code>, salience preferences) never change. Real subjects change strategy,
+      and that is when per-subject adaptation would matter most.</li>
+<li><strong>The population is the training distribution.</strong> The prior is trained
+      and tested on draws from the same hyperprior. The <code>alt</code> run changes
+      structure but not the parameter ranges. A real cohort whose optima lie
+      outside the training population would erode the prior's advantage, which
+      is the largest single contributor to BO's performance here.</li>
+<li><strong>The oracle is greedy.</strong> It plans one block ahead, so it does not trade
+      present learning for lower future fatigue. A better oracle would make
+      every policy's regret larger.</li>
+</ol>
+<h2 id="replay">Replay</h2>
+<p><code>results/compare_s10000_auto70_vs_bo.html</code> puts auto70 and BO side by side on
+the same subject. In later sessions BO runs low visual intensity with audio
+off, a 2 s smoothing window and a 0.43 target rate. Its true skill sits near
+the band edge (about 0.8 z) with fatigue below 0.2, while auto70 sits at
+about 0.35 z with higher fatigue.</p>
+</main>
+<footer class="site">
+  <p>Research sandbox. All data are simulated; not clinical software.
+  Source: <a href="https://github.com/austinmilt/neurofeedback">github.com/austinmilt/neurofeedback</a>
+  (MIT No Attribution license).
+  This site is generated from the repository's Markdown by <code>tools/build_site.py</code>.</p>
+</footer>
+</body>
+</html>

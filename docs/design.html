@@ -1,0 +1,595 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>nfsim design | nfsim</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="site">
+  <div class="bar">
+    <a class="brand" href="index.html">nfsim</a>
+    <nav aria-label="Site"><a href="index.html">Overview</a><a href="results.html">Results</a><a href="evaluation.html">Full tables</a><a href="design.html" aria-current="page">Design</a><a href="getting-started.html">Getting started</a><a href="replay.html" class="ext">Replay</a><a href="https://github.com/austinmilt/neurofeedback" class="ext">GitHub</a></nav>
+  </div>
+</header>
+<main class="prose">
+<h1 id="nfsim-design">nfsim design</h1>
+<details class="toc"><summary>On this page</summary><ul><li><a href="#1-time-scales-and-units">1. Time scales and units</a></li><li><a href="#2-simulated-subject-ground-truth">2. Simulated subject (ground truth)</a></li><li><a href="#3-session-structure">3. Session structure</a></li><li><a href="#4-feedback-rule">4. Feedback rule</a></li><li><a href="#5-optimizer">5. Optimizer</a></li><li><a href="#6-baselines">6. Baselines</a></li><li><a href="#7-evaluation">7. Evaluation</a></li><li><a href="#8-module-layout">8. Module layout</a></li><li><a href="#9-log-format">9. Log format</a></li><li><a href="#10-deviations-from-the-brief">10. Deviations from the brief</a></li></ul></details>
+<p>Research sandbox for comparing closed-loop neurofeedback policies on simulated
+subjects. Not clinical software.</p>
+<h2 id="1-time-scales-and-units">1. Time scales and units</h2>
+<ul>
+<li>Fast step <code>dt = 0.1 s</code> (10 Hz). Index <code>t</code>.</li>
+<li>Blocks last 15–120 s. Index <code>b</code>. Block duration in minutes is <code>T_b</code>.</li>
+<li>Sessions are sequences of blocks; subjects do several sessions (default 10).</li>
+<li>The signal <code>y_t ∈ R^d</code> (default <code>d = 1</code>). The feedback rule acts on a scalar
+    feature <code>φ_t = wᵀ y_t</code> with a fixed unit read-out vector <code>w</code> (default <code>e_1</code>).
+    Spontaneous neural activity is scaled so each dimension has stationary SD 1;
+    all subject parameters below are in those units.</li>
+<li>The clinical target is a <strong>band</strong> <code>[μ0 + β_lo, μ0 + β_hi]</code> on <code>φ</code> (absolute
+    feature units; <code>β</code> is measured in units of the spontaneous-activity SD). It
+    is known to the rule (it is the treatment target); the rule converts it to
+    z units with the session's observed rest baseline. The subject's skill
+    relative to it is not known.</li>
+</ul>
+<h2 id="2-simulated-subject-ground-truth">2. Simulated subject (ground truth)</h2>
+<h3 id="21-fast-dynamics-per-sample">2.1 Fast dynamics (per sample)</h3>
+<p>Spontaneous activity, AR(m) with lag weights decaying geometrically:</p>
+<pre><code>s_t = Σ_{k=1..m} a_k s_{t-k} + η_t,        η_t ~ N(0, σ_η² R)
+a_k = φ_tot · λ^{k-1} / Σ_{j=1..m} λ^{j-1}
+</code></pre>
+<p><code>R</code> is a correlation matrix across dimensions (off-diagonal <code>ρ_dim</code>), and <code>σ_η</code>
+is solved so the stationary SD of each dimension is 1.</p>
+<p>Slow drift (Ornstein–Uhlenbeck along <code>w</code>, re-drawn per session with an offset):</p>
+<pre><code>δ_t = δ_{t-1} (1 - dt/τ_d) + σ_d sqrt(2 dt/τ_d) ξ_t,     δ_{session start} ~ N(0, σ_sess²)
+</code></pre>
+<p>Facilitation, per stimulus channel <code>c ∈ {visual, audio}</code> with stimulus
+intensity <code>u_{c,t} ∈ [0,1]</code>, delay <code>L_c</code> samples, a first-order low-pass and a
+saturating (Michaelis–Menten) gain normalised so <code>z = 1</code> gives gain <code>F_c</code>:</p>
+<pre><code>z_{c,t} = z_{c,t-1} + (dt/τ_f) (u_{c,t-L_c} - z_{c,t-1})
+f_t     = Σ_c b_c · F_c (1 + K_c) z_{c,t} / (K_c + z_{c,t})
+</code></pre>
+<p><code>b_c</code> is a unit direction (equal to <code>w</code> when <code>d = 1</code>). Facilitation does not
+depend on whether the stimulus was contingent on the signal.</p>
+<p>Volitional control, expressed only while the subject is "trying" (<code>e_t = 1</code> in
+feedback, yoked and probe blocks; <code>0</code> in rest and passive identification
+blocks):</p>
+<pre><code>v_t = v_{t-1} + (dt/τ_v) (e_t · S · (1 - ψ F) · w - v_{t-1})
+</code></pre>
+<p><code>S</code> is the latent skill (signed, in resting-SD units) and <code>F</code> the latent
+fatigue.</p>
+<p>Shortcut strategy (muscle tension / eye movement / drowsiness surrogate). A
+two-state Markov chain <code>q_t ∈ {0,1}</code> active only while trying:</p>
+<pre><code>P(q_t = 1 | q_{t-1} = 0) = e_t · h · p_on,     P(q_t = 0 | q_{t-1} = 1) = p_off
+</code></pre>
+<p><code>h ∈ [0,1]</code> is the latent shortcut propensity. Shortcut episodes add <code>κ_s</code> to
+the feature and <code>α_s</code> to the artifact channel. Independent blink events
+(Poisson, rate <code>r_blink</code>, 0.2 s, amplitude <code>A ~ U(2,5)</code>) add <code>A</code> to the
+artifact channel and <code>κ_blink · A / 3.5</code> to the feature.</p>
+<p>Observation, with white measurement noise:</p>
+<pre><code>y_t   = μ0 w + s_t + f_t + v_t + (δ_t + κ_s q_t + blink_t) w + ε_t,   ε_t ~ N(0, σ_m² I)
+art_t = |σ_a ξ'_t| + α_s q_t + blink_art_t
+</code></pre>
+<p>The "internally generated neural state" used for learning is
+<code>n_t = wᵀ(s_t + v_t)</code>; it excludes facilitation, drift, artifacts and noise.</p>
+<h3 id="22-slow-dynamics-per-block">2.2 Slow dynamics (per block)</h3>
+<p>Computed at the end of each block from that block's samples.</p>
+<p>Contingency of reward <code>r_t</code> and penalty <code>p_t</code> on the subject's own recent
+neural state, with subject-specific credit-assignment lag <code>ℓ</code> and a 0.5 s
+window:</p>
+<pre><code>n̄_t  = mean(n_{t-ℓ-H .. t-ℓ})
+C^R_b = corr(r_t, n̄_t)        C^P_b = corr(p_t, -n̄_t)
+</code></pre>
+<p>(0 when either series is constant.) Yoked or random stimulation is
+independent of <code>n</code>, so <code>C ≈ 0</code> and no learning follows: this is the mechanism
+that separates learning from facilitation, not a hand-coded switch.</p>
+<p>Reward rate <code>r̄_b</code> = fraction of non-flagged samples with <code>r_t &gt; 0</code>. Inverted U
+in reward rate (Gaussian in logit space around a subject optimum <code>r*</code>):</p>
+<pre><code>G(r̄) = exp(-(logit r̄ - logit r*)² / (2 w_r²))
+</code></pre>
+<p>Salience of the reward display, with channel preference weights <code>ω_c</code>:</p>
+<pre><code>Ī_b = mean_t Σ_c ω_c I_c (b0 + (1 - b0) r_t)          σ_b = Ī_b / (Ī_b + I_half)
+</code></pre>
+<p>Skill update (signed contingency, so once the volitional level overshoots the
+band, rewards become anti-correlated with <code>n</code> and skill is pulled back):</p>
+<pre><code>D_b  = T_b (1 - F_b)^γ σ_b [η_R G(r̄_b) C^R_b + η_P C^P_b]
+S   ← S + D_b · (1 - S/S_max)   if D_b &gt; 0
+S   ← S + D_b                   otherwise
+S   ← S · exp(-λ_f T_b)                       (within-session forgetting, every block)
+S   ← S · exp(-λ_s)                           (between sessions)
+</code></pre>
+<p>Fatigue rises with display intensity and penalty, recovers with rest:</p>
+<pre><code>Ī^all_b = mean_t Σ_c ω_c u_{c,t}
+F ← F + T_b (κ_F Ī^all_b (1 + κ_P p̄_b) + κ_e e_b) (1 - F)
+F ← F · exp(-T_b / τ_rec(type))     τ_rec = τ_rest for rest blocks, τ_active otherwise
+F ← F · ρ_night                     (between sessions)
+</code></pre>
+<p>Observed fatigue rating, after each block: <code>rating_b = clip(round(10 F + N(0, σ_r²)), 0, 10)</code>.</p>
+<p>Shortcut propensity grows when shortcut samples are rewarded more than
+non-shortcut samples (reward advantage <code>A_b</code>):</p>
+<pre><code>h ← h + T_b [η_h max(A_b, 0) (1 - h) - λ_h h],    clipped to [0, 1]
+</code></pre>
+<h3 id="23-parameter-ranges-population-hyperprior">2.3 Parameter ranges (population hyperprior)</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>parameter</th>
+<th>meaning</th>
+<th>distribution</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>m</code></td>
+<td>AR order</td>
+<td>uniform {1,…,4}</td>
+</tr>
+<tr>
+<td><code>φ_tot</code></td>
+<td>AR persistence</td>
+<td>U(0.70, 0.95)</td>
+</tr>
+<tr>
+<td><code>λ</code></td>
+<td>lag decay</td>
+<td>U(0.3, 0.7)</td>
+</tr>
+<tr>
+<td><code>ρ_dim</code></td>
+<td>cross-dim correlation</td>
+<td>U(0, 0.5)</td>
+</tr>
+<tr>
+<td><code>σ_m</code></td>
+<td>measurement noise SD</td>
+<td>U(0.4, 1.0)</td>
+</tr>
+<tr>
+<td><code>τ_d</code>, <code>σ_d</code></td>
+<td>drift time constant (s), SD</td>
+<td>logU(60, 600), U(0.05, 0.3)</td>
+</tr>
+<tr>
+<td><code>σ_sess</code></td>
+<td>session offset SD</td>
+<td>U(0.0, 0.3)</td>
+</tr>
+<tr>
+<td><code>F_vis</code>, <code>F_aud</code></td>
+<td>facilitation gain</td>
+<td>U(0, 0.5), U(0, 0.35)</td>
+</tr>
+<tr>
+<td><code>K_c</code></td>
+<td>saturation constant</td>
+<td>U(0.2, 1.0)</td>
+</tr>
+<tr>
+<td><code>L_c</code></td>
+<td>delay (samples)</td>
+<td>uniform {1,…,5}</td>
+</tr>
+<tr>
+<td><code>τ_f</code></td>
+<td>facilitation time constant (s)</td>
+<td>U(0.3, 1.5)</td>
+</tr>
+<tr>
+<td><code>τ_v</code></td>
+<td>volitional time constant (s)</td>
+<td>U(1, 3)</td>
+</tr>
+<tr>
+<td><code>ψ</code></td>
+<td>fatigue suppression of expression</td>
+<td>U(0, 0.4)</td>
+</tr>
+<tr>
+<td><code>ℓ</code></td>
+<td>credit-assignment lag (s)</td>
+<td>U(0.2, 0.8)</td>
+</tr>
+<tr>
+<td><code>η_R</code></td>
+<td>reward learning rate (/min)</td>
+<td>logU(0.4, 1.5); 0 for non-learners</td>
+</tr>
+<tr>
+<td><code>η_P</code></td>
+<td>penalty learning rate (/min)</td>
+<td><code>η_R · U(0, 0.6)</code>; 0 for non-learners</td>
+</tr>
+<tr>
+<td>non-learner fraction</td>
+<td></td>
+<td>0.2</td>
+</tr>
+<tr>
+<td><code>r*</code>, <code>w_r</code></td>
+<td>optimal reward rate, width (logit)</td>
+<td>U(0.25, 0.8), U(0.6, 1.4)</td>
+</tr>
+<tr>
+<td><code>I_half</code></td>
+<td>salience half point</td>
+<td>U(0.15, 0.5)</td>
+</tr>
+<tr>
+<td><code>ω_vis</code></td>
+<td>visual channel preference (<code>ω_aud = 1-ω_vis</code>)</td>
+<td>U(0.2, 0.8)</td>
+</tr>
+<tr>
+<td><code>S_max</code></td>
+<td>skill ceiling</td>
+<td>U(2.0, 3.5)</td>
+</tr>
+<tr>
+<td><code>S_0</code></td>
+<td>initial skill</td>
+<td>N(0, 0.05²)</td>
+</tr>
+<tr>
+<td><code>λ_f</code>, <code>λ_s</code></td>
+<td>forgetting (/min, /session)</td>
+<td>U(0.002, 0.01), U(0.03, 0.15)</td>
+</tr>
+<tr>
+<td><code>γ</code></td>
+<td>fatigue suppression of learning</td>
+<td>U(1, 3)</td>
+</tr>
+<tr>
+<td><code>κ_F</code>, <code>κ_P</code>, <code>κ_e</code></td>
+<td>fatigue accrual</td>
+<td>U(0.06, 0.20), U(0.5, 2.0), U(0.005, 0.02)</td>
+</tr>
+<tr>
+<td><code>τ_rest</code>, <code>τ_active</code></td>
+<td>recovery time constants (min)</td>
+<td>U(1.5, 5), U(15, 30)</td>
+</tr>
+<tr>
+<td><code>ρ_night</code></td>
+<td>overnight fatigue carry-over</td>
+<td>U(0.05, 0.2)</td>
+</tr>
+<tr>
+<td><code>σ_r</code></td>
+<td>rating noise</td>
+<td>U(0.5, 1.2)</td>
+</tr>
+<tr>
+<td><code>h_0</code></td>
+<td>initial shortcut propensity</td>
+<td>U(0, 0.15)</td>
+</tr>
+<tr>
+<td><code>η_h</code>, <code>λ_h</code></td>
+<td>shortcut growth, decay (/min)</td>
+<td>U(0, 1.0), U(0.02, 0.08)</td>
+</tr>
+<tr>
+<td><code>p_on</code>, <code>p_off</code></td>
+<td>shortcut switching (/sample)</td>
+<td>0.03, 0.08</td>
+</tr>
+<tr>
+<td><code>κ_s</code>, <code>α_s</code></td>
+<td>shortcut effect on feature, artifact</td>
+<td>U(0.5, 1.5), U(0.8, 3.0)</td>
+</tr>
+<tr>
+<td><code>σ_a</code></td>
+<td>artifact channel noise</td>
+<td>U(0.4, 0.8)</td>
+</tr>
+<tr>
+<td><code>r_blink</code>, <code>κ_blink</code></td>
+<td>blink rate (/s), feature leakage</td>
+<td>U(0.05, 0.25), U(0, 0.6)</td>
+</tr>
+<tr>
+<td><code>μ0</code></td>
+<td>resting mean</td>
+<td>N(0, 1)</td>
+</tr>
+<tr>
+<td>band</td>
+<td><code>[β_lo, β_hi]</code> relative to <code>μ0</code> in resting SD</td>
+<td><code>β_lo ~ U(0.6, 1.2)</code>, width 1.0</td>
+</tr>
+</tbody>
+</table></div>
+<p>Ranges are chosen so that, under a reasonable rule, a typical learner moves a
+substantial fraction of the way to the band in 10 sessions, while a
+measurement of a single block's effect has SNR well below 1, which is the
+regime real neurofeedback lives in.</p>
+<h3 id="24-structurally-different-subject-robustness-run">2.4 Structurally different subject (robustness run)</h3>
+<p><code>SubjectParams.structure = "alt"</code> changes the model in ways the optimizer's
+assumptions do not cover:</p>
+<ul>
+<li>Process noise is Student-t (ν = 3) instead of Gaussian.</li>
+<li>Facilitation has an extra slow component (time constant 20 s) that carries
+    over into the following probe, so probes are contaminated by stimulation.</li>
+<li>Facilitation habituates with cumulative exposure.</li>
+<li>Learning is a sigmoid (not inverted U) in reward rate with a cliff above
+    <code>r*</code>, and the learning rate itself varies by session (motivation, log-normal
+    per session).</li>
+</ul>
+<h2 id="3-session-structure">3. Session structure</h2>
+<p>Block types:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>type</th>
+<th>stimulus</th>
+<th>trying</th>
+<th>purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>rest</code></td>
+<td>none</td>
+<td>no</td>
+<td>baseline mean/SD for normalisation, fatigue recovery, drift</td>
+</tr>
+<tr>
+<td><code>feedback</code></td>
+<td>contingent</td>
+<td>yes</td>
+<td>training</td>
+</tr>
+<tr>
+<td><code>probe</code></td>
+<td>none</td>
+<td>yes</td>
+<td>transfer measurement (no feedback)</td>
+</tr>
+<tr>
+<td><code>id_random</code></td>
+<td>random piecewise-constant intensity</td>
+<td>no</td>
+<td>facilitation identification</td>
+</tr>
+<tr>
+<td><code>yoked</code></td>
+<td>replay of an earlier feedback block</td>
+<td>yes</td>
+<td>facilitation without contingency</td>
+</tr>
+</tbody>
+</table></div>
+<p>Default session template (≈16 min):</p>
+<pre><code>rest 60 s, probe 30 s, [id_random 45 s every 3rd session],
+6 × (feedback 90 s, probe 30 s)   with yoked 60 s + probe 30 s after feedback 3
+                                  in every 2nd session,
+rest 30 s
+</code></pre>
+<p>A policy may answer <code>REST</code> instead of a rule; the feedback slot then becomes a
+rest block of the same length (no extra time is created).</p>
+<p>Transfer gain of a probe (observable): mean of the normalised feature
+<code>(φ - μ̂)/σ̂</code> over the probe after a 2 s settle, where <code>μ̂, σ̂</code> come from the
+session's opening rest block.</p>
+<h2 id="4-feedback-rule">4. Feedback rule</h2>
+<p>Parameters (box bounds; the optimizer works in the unit cube):</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>param</th>
+<th>range</th>
+<th>scaling</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>target_rate</code></td>
+<td>0.10–0.90</td>
+<td>linear</td>
+</tr>
+<tr>
+<td><code>gain</code></td>
+<td>0.5–5.0</td>
+<td>log</td>
+</tr>
+<tr>
+<td><code>penalty_weight</code></td>
+<td>0–1</td>
+<td>linear</td>
+</tr>
+<tr>
+<td><code>window</code></td>
+<td>1–20 samples (0.1–2 s)</td>
+<td>log, rounded</td>
+</tr>
+<tr>
+<td><code>intensity_visual</code></td>
+<td>0.1–1.0</td>
+<td>linear</td>
+</tr>
+<tr>
+<td><code>intensity_audio</code></td>
+<td>0.0–1.0</td>
+<td>linear</td>
+</tr>
+</tbody>
+</table></div>
+<p>Per sample, with <code>z_t = (φ_t - μ̂)/σ̂</code>, <code>z̄_t</code> the moving average over <code>window</code>,
+threshold <code>θ_t</code>, band <code>[β_lo, β_hi]</code> in z units and artifact flag <code>a_t</code>:</p>
+<pre><code>r_t = 0                                     if a_t or z̄_t &lt; θ_t or z̄_t &gt; β_hi
+r_t = min(1, r_min + gain (z̄_t - θ_t))      otherwise
+p_t = penalty_weight · min(1, r_min + gain (θ_t - 1 - z̄_t))   if not a_t and z̄_t &lt; θ_t - 1, else 0
+u_{c,t} = I_c · clip(b0 + (1 - b0) r_t - b0 p_t, 0, 1)      (penalty = reward withdrawal)
+θ_{t+1} = clip(θ_t + η_θ (1[r_t &gt; 0] - target_rate), -3, β_hi - 0.2)  if not a_t
+</code></pre>
+<p><code>b0 = 0.3</code> (neutral display level), <code>r_min = 0.25</code>, <code>η_θ = 0.01</code>. The initial
+threshold of a session is the normal quantile for <code>target_rate</code>; afterwards it
+is carried from block to block. <code>penalty_mode = "aversive"</code> instead adds
+penalty intensity on the audio channel. Artifact flag: <code>art_t &gt; 2.5</code>
+(configurable), dilated by ±1 sample. The fixed-threshold baseline sets
+<code>η_θ = 0</code>.</p>
+<h2 id="5-optimizer">5. Optimizer</h2>
+<p><strong>Safe contextual Bayesian optimisation with a hierarchical prior.</strong></p>
+<ul>
+<li>Decision per feedback block: <code>x ∈ [0,1]^6</code> (rule) or <code>REST</code>.</li>
+<li>Context: last fatigue rating (/10) and the latest probe gain.</li>
+<li>Objective model. Let <code>P_j</code> be the probes of a session. For a feedback block
+    between probes <code>P_before</code>, <code>P_after</code>, the increment
+    <code>Y_b = P_after - P_before = L(x_b, c_b) + e_after - e_before</code>. <code>L</code> is a GP,
+    and the noise covariance <code>σ_e² A Aᵀ</code> (A = probe difference operator) handles
+    the shared probes exactly.</li>
+<li>Hierarchical prior: <code>L_i(x, c) = m_pop(x, c) + δ_i(x, c)</code>, with <code>m_pop</code> a
+    Bayesian linear model on quadratic features fit to pooled data from a
+    training cohort (disjoint seeds), and <code>δ_i ~ GP(0, k)</code> (ARD squared
+    exponential). Fatigue increment and artifact rate get the same structure.
+    A new subject therefore starts at the population estimate and personalises
+    as its own data arrive. Hyperparameters <code>σ_L², σ_e²</code> are chosen per subject
+    by marginal likelihood over a small grid.</li>
+<li>Acquisition. The goal is to reach the band centre <code>c*</code>, not to maximise.
+    With current level <code>ℓ</code> (latest probe) and posterior <code>L ~ N(μ, s²)</code>,
+    <code>a(x) = -E|c* - ℓ - L(x)| + β s(x)</code>.</li>
+<li>Safety. Candidate <code>x</code> is admissible only if the upper confidence bounds of
+    predicted fatigue rating and artifact rate are below their limits
+    (defaults 6/10 and 0.15). If no candidate is admissible, the policy rests.</li>
+<li>Candidates: 384 Sobol points plus 64 perturbations of the incumbent.</li>
+</ul>
+<p><strong>Identification module</strong> (<code>nfsim.identify</code>), observables only:</p>
+<ul>
+<li>Spontaneous: AR(m) plus white measurement noise fitted to rest blocks by
+    exact Kalman-filter likelihood, order chosen by BIC.</li>
+<li>Facilitation: parametric fit (delay, first-order low-pass, Michaelis–Menten
+    saturation per channel) to the <code>id_random</code> blocks by frequency-domain GLS,
+    weighting each Fourier bin by the inverse of the fitted AR+noise spectrum.
+    Delay, time constant and saturation are searched on grids restricted to the
+    population ranges. At realistic SNR the delay and time constant trade off,
+    so the identifiable quantity reported is the step-response latency
+    (delay + τ). Each gain carries a GLS standard error; recovery checks test
+    calibration (truth within a few SE) rather than point accuracy.</li>
+<li>Learning: mean probe increment around contingent feedback blocks vs around
+    yoked blocks, plus between-session forgetting.</li>
+<li>Drift: variance of rest-block means within and across sessions.</li>
+<li>Regression-to-the-mean demo: naive event-level before/after estimate of
+    "penalty works" vs block-randomised estimate (penalty on/off assigned at
+    random per block, compare probe increments).</li>
+<li>Parameter-recovery checks compare each estimate with ground truth on
+    simulated subjects (tests + <code>nfsim identify --recovery</code>).</li>
+</ul>
+<h2 id="6-baselines">6. Baselines</h2>
+<ul>
+<li><code>fixed</code>: threshold fixed at the 70% normal quantile of the session baseline
+    (no adaptation), default other parameters.</li>
+<li><code>auto70</code>: adaptive threshold holding 70% reward rate, default parameters.</li>
+<li><code>random</code>: random rules for the first third of feedback blocks, then the rule
+    with the best observed mean increment.</li>
+<li><code>oracle</code>: reads true parameters and true current state; before each block,
+    simulates every candidate rule on a clone of the subject (common random
+    numbers) and picks the one that moves true skill toward the band most,
+    subject to true fatigue and artifact limits. It is a greedy one-block
+    look-ahead, so it is a strong reference, not a proven optimum; regret can be
+    negative for individual subjects.</li>
+</ul>
+<h2 id="7-evaluation">7. Evaluation</h2>
+<p><code>nfsim evaluate</code>: train the population prior on a training cohort, then run
+every policy on the same test cohort and seeds (paired; block noise uses
+common random numbers keyed by subject, session and block). Reported with
+95% subject-cluster bootstrap CIs (seeds are averaged within subject first; policy
+comparisons are paired on the same subject and seed). Defaults: prior trained
+on 30 subjects, 60 test subjects × 3 seeds, 30 robustness subjects × 3 seeds:</p>
+<ul>
+<li>transfer gain (last session probes minus first session probes, observable)</li>
+<li>final band distance from probes and from true skill</li>
+<li>cumulative fatigue (true, and ratings)</li>
+<li>artifact rate (flags) and true shortcut fraction</li>
+<li>regret against the oracle (policy minus oracle final true band distance;
+    lower is better)</li>
+</ul>
+<p>The robustness run repeats this on <code>structure = "alt"</code> subjects with the
+same, unchanged optimizer and prior.</p>
+<h2 id="8-module-layout">8. Module layout</h2>
+<pre><code>nfsim/
+  config.py        all defaults (dataclasses); optional TOML override
+  rng.py           deterministic seeding (SeedSequence keyed by purpose)
+  subject.py       SubjectParams, population sampler, Subject (fast + slow)
+  rule.py          RuleParams, parameter space encoding, closed-loop kernel
+  session.py       block plan, runner, BlockRecord/ObservedBlock, latent guard
+  runlog.py        log writer/reader
+  replay.py        log(s) -&gt; self-contained HTML
+  replay_template.html
+  identify.py      identification and recovery
+  gp.py            GP with linear observation operators
+  policies/
+    base.py        Policy interface, Action
+    baselines.py   fixed, auto70, random
+    oracle.py      oracle
+    bo.py          safe contextual BO
+    prior.py       population prior fit / load (training runs live in evaluate.py)
+  evaluate.py      cohort runs, metrics, CIs, robustness
+  cli.py           `python -m nfsim ...`
+tests/
+</code></pre>
+<p><strong>Latent isolation.</strong> Policies are only ever passed <code>ObservedBlock</code> objects
+(signal, threshold, feedback, artifact channel and flags, rating, probe gain,
+the rule used). Latent values live in <code>LatentBlock</code> records that the runner
+keeps separately. While a policy method runs, the runner sets a guard that
+makes any read of the subject's latent attributes raise <code>LatentAccessError</code>.
+The oracle is constructed with an explicit ground-truth handle instead.</p>
+<h2 id="9-log-format">9. Log format</h2>
+<p>One gzipped JSON file per run (<code>*.nflog.json.gz</code>):</p>
+<pre><code class="language-json">{
+  &quot;schema&quot;: &quot;nfsim-log/1&quot;,
+  &quot;meta&quot;: {&quot;seed&quot;: 0, &quot;subject_id&quot;: 3, &quot;policy&quot;: &quot;bo&quot;, &quot;dt&quot;: 0.1, &quot;d&quot;: 1,
+           &quot;structure&quot;: &quot;standard&quot;, &quot;band_z&quot;: [lo, hi], &quot;n_samples&quot;: N},
+  &quot;config&quot;: {...},
+  &quot;blocks&quot;: [{&quot;index&quot;, &quot;session&quot;, &quot;type&quot;, &quot;start&quot;, &quot;stop&quot;, &quot;rule&quot; | null,
+              &quot;action&quot;, &quot;yoked_source&quot;, &quot;rating&quot;, &quot;probe_gain&quot;,
+              &quot;reward_rate&quot;, &quot;artifact_rate&quot;, &quot;baseline_mu&quot;, &quot;baseline_sd&quot;}],
+  &quot;observed&quot;: {&quot;feature&quot;, &quot;feature_z&quot;, &quot;smoothed_z&quot;, &quot;threshold_z&quot;,
+               &quot;visual&quot;, &quot;audio&quot;, &quot;reward&quot;, &quot;penalty&quot;, &quot;artifact&quot;, &quot;flag&quot;,
+               &quot;y&quot; (d &gt; 1 only)},
+  &quot;latent&quot;: {&quot;params&quot;: {...},
+             &quot;blocks&quot;: [{&quot;skill_start&quot;, &quot;skill_end&quot;, &quot;fatigue_start&quot;,
+                         &quot;fatigue_end&quot;, &quot;shortcut_start&quot;, &quot;shortcut_end&quot;,
+                         &quot;contingency_reward&quot;, &quot;contingency_penalty&quot;}],
+             &quot;samples&quot;: {&quot;neural&quot;, &quot;facilitation&quot;, &quot;volitional&quot;, &quot;drift&quot;,
+                         &quot;shortcut&quot;, &quot;skill&quot;, &quot;fatigue&quot;}},
+  &quot;optimizer&quot;: [{&quot;block&quot;, &quot;action&quot;, &quot;x&quot;, &quot;predicted&quot;, &quot;sd&quot;, &quot;fatigue_ucb&quot;,
+                 &quot;artifact_ucb&quot;, &quot;n_safe&quot;}]
+}
+</code></pre>
+<p>Sample arrays are aligned on one global sample index; <code>blocks[i].start/stop</code>
+are sample indices. <code>latent</code> is written for evaluation and replay only.</p>
+<h2 id="10-deviations-from-the-brief">10. Deviations from the brief</h2>
+<ul>
+<li><strong>Learning mechanism.</strong> The brief asks that contingent reward builds skill.
+    Here contingency is computed, not declared: learning is driven by the
+    correlation between feedback and the subject's own internally generated
+    neural state. Yoked and random stimulation therefore produce no learning
+    without special-casing, and noise, smoothing delay and artifacts all dilute
+    learning in the same way they would in a real subject.</li>
+<li><strong>Band target.</strong> Skill is signed and learning uses signed contingency, so a
+    subject who overshoots the band is pulled back. The optimizer objective is
+    distance to the band centre, not raw gain.</li>
+<li><strong>Optimizer type.</strong> The brief allows safe BO <em>or</em> a contextual bandit; this
+    is a contextual safe BO (context = fatigue rating, current level), which is
+    a GP contextual bandit.</li>
+<li><strong>n-dimensional signals.</strong> All subject dynamics are n-dimensional; the rule
+    thresholds the scalar projection <code>wᵀy</code>. Multi-feature rules are out of scope.</li>
+<li><strong>Regression-to-the-mean check.</strong> Implemented as event-level naive
+    before/after vs block-level randomised assignment, because penalty learning
+    acts on the slow (block) time scale.</li>
+<li><strong>Oracle.</strong> Greedy one-block look-ahead by simulation, not a full dynamic
+    programme (too expensive); documented as approximate.</li>
+<li><strong>Log format.</strong> Gzipped JSON rather than HDF5, to avoid a dependency and to
+    embed directly in the replay HTML.</li>
+</ul>
+</main>
+<footer class="site">
+  <p>Research sandbox. All data are simulated; not clinical software.
+  Source: <a href="https://github.com/austinmilt/neurofeedback">github.com/austinmilt/neurofeedback</a>
+  (MIT No Attribution license).
+  This site is generated from the repository's Markdown by <code>tools/build_site.py</code>.</p>
+</footer>
+</body>
+</html>

@@ -22,6 +22,8 @@ contains:
 
 Design detail, parameter ranges and the log format are in
 [DESIGN.md](DESIGN.md). Results and limitations are in [RESULTS.md](RESULTS.md).
+A plain-language overview is in [IDIOTS.md](IDIOTS.md), and all of it is
+published as a website from `docs/` (see "Website" below).
 
 ## Install
 
@@ -200,3 +202,21 @@ nfsim/policies/        baselines, oracle, optimizer, population prior
 nfsim/evaluate.py      evaluation harness
 tests/
 ```
+
+## Website
+
+`docs/` holds a static GitHub Pages site built from the Markdown files above
+plus the example replay. Rebuild it after editing any of them:
+
+```sh
+python -m pip install -e .[site]     # adds the markdown package
+python tools/build_site.py
+```
+
+To publish, in the GitHub repository settings choose Pages, then "Deploy from
+a branch", then the branch and the `/docs` folder.
+
+## License
+
+[MIT No Attribution](LICENSE): use, copy, modify and redistribute freely, with
+no conditions.

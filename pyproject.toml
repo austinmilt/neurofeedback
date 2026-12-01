@@ -3,16 +3,19 @@ name = "nfsim"
 version = "0.1.0"
 description = "Closed-loop neurofeedback simulation testbed, feedback-rule optimizer and replay viewer (research sandbox)"
 requires-python = ">=3.11"
+license = "MIT-0"
+license-files = ["LICENSE"]
 dependencies = ["numpy>=1.26", "scipy>=1.11"]
 
 [project.optional-dependencies]
 test = ["pytest>=7"]
+site = ["markdown>=3.5"]  # only for tools/build_site.py
 
 [project.scripts]
 nfsim = "nfsim.cli:main"
 
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]

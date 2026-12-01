@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>nfsim: closed-loop neurofeedback simulation testbed | nfsim</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="site">
+  <div class="bar">
+    <a class="brand" href="index.html">nfsim</a>
+    <nav aria-label="Site"><a href="index.html">Overview</a><a href="results.html">Results</a><a href="evaluation.html">Full tables</a><a href="design.html">Design</a><a href="getting-started.html" aria-current="page">Getting started</a><a href="replay.html" class="ext">Replay</a><a href="https://github.com/austinmilt/neurofeedback" class="ext">GitHub</a></nav>
+  </div>
+</header>
+<main class="prose">
+<h1 id="nfsim-closed-loop-neurofeedback-simulation-testbed">nfsim: closed-loop neurofeedback simulation testbed</h1>
+<details class="toc"><summary>On this page</summary><ul><li><a href="#install">Install</a></li><li><a href="#the-model-in-brief">The model in brief</a></li><li><a href="#run-a-simulation">Run a simulation</a></li><li><a href="#produce-a-replay">Produce a replay</a></li><li><a href="#identification">Identification</a></li><li><a href="#reproduce-the-evaluation">Reproduce the evaluation</a></li><li><a href="#configuration">Configuration</a></li><li><a href="#tests">Tests</a></li><li><a href="#layout">Layout</a></li><li><a href="#website">Website</a></li><li><a href="#license">License</a></li></ul></details>
+<p>A research sandbox for comparing neurofeedback feedback policies on simulated
+subjects before anything is tried on people. <strong>Not clinical software.</strong> It
+contains:</p>
+<ul>
+<li>a ground-truth <strong>simulated subject</strong> in which spontaneous dynamics,
+    stimulus-driven facilitation and learned self-regulation are separate
+    mechanisms, plus fatigue, a rewarded shortcut strategy seen only through a
+    noisy artifact channel, and a population generator with non-learners;</li>
+<li>a <strong>session runner</strong> (rest, feedback, transfer probes, randomised-stimulus
+    and yoked identification blocks) that writes a complete, deterministic log;</li>
+<li>a <strong>feedback rule</strong> with an inner loop that holds a target reward rate;</li>
+<li>an <strong>optimizer</strong> (safe contextual Bayesian optimisation with a hierarchical
+    population prior) that sees only observables, and an <strong>identification
+    module</strong> that separates the three effects;</li>
+<li><strong>baselines</strong> (fixed threshold, auto-threshold at 70%, random search, an
+    oracle that knows the true parameters) and an <strong>evaluation</strong> harness with
+    confidence intervals and a robustness run on structurally different subjects;</li>
+<li>a <strong>replay viewer</strong>: one self-contained HTML file per run (or per pair of
+    runs) with playback.</li>
+</ul>
+<p>Design detail, parameter ranges and the log format are in
+<a href="design.html">DESIGN.md</a>. Results and limitations are in <a href="results.html">RESULTS.md</a>.
+A plain-language overview is in <a href="index.html">IDIOTS.md</a>, and all of it is
+published as a website from <code>docs/</code> (see "Website" below).</p>
+<h2 id="install">Install</h2>
+<p>Python 3.11+, numpy and scipy (pytest for the tests).</p>
+<pre><code class="language-sh">python -m venv .venv
+.venv/Scripts/python -m pip install -e .[test]     # Windows
+# .venv/bin/python -m pip install -e .[test]       # macOS / Linux
+</code></pre>
+<p>All commands below are <code>python -m nfsim &lt;command&gt;</code> (or <code>nfsim &lt;command&gt;</code> after
+installing).</p>
+<h2 id="the-model-in-brief">The model in brief</h2>
+<p>Time step 0.1 s. The rule acts on the scalar read-out <code>φ = wᵀy</code> of an
+<code>n</code>-dimensional signal <code>y</code> (default <code>n = 1</code>).</p>
+<p>Fast dynamics (per sample):</p>
+<pre><code>s_t = Σ_k a_k s_{t-k} + η_t                       spontaneous AR(m), a_k ∝ λ^(k-1), Σ a_k &lt; 1
+z_{c,t} = z_{c,t-1} + (dt/τ_f)(u_{c,t-L_c} - z_{c,t-1})
+f_t = Σ_c b_c F_c (1 + K_c) z_{c,t} / (K_c + z_{c,t})      delayed, saturating facilitation
+v_t = v_{t-1} + (dt/τ_v)(e_t S (1 - ψF) w - v_{t-1})        volitional control (e_t = trying)
+y_t = μ0 w + s_t + f_t + v_t + (drift_t + κ_s q_t + blink_t) w + ε_t
+art_t = |σ_a ξ_t| + α_s q_t + blink_art_t                    artifact channel; q_t = shortcut state
+</code></pre>
+<p>Slow dynamics (per block of length <code>T</code> minutes), with <code>n_t = wᵀ(s_t + v_t)</code>
+the subject's internally generated state and <code>n̄</code> its recent average at the
+subject's credit-assignment lag:</p>
+<pre><code>C^R = corr(reward_t, n̄_t),   C^P = corr(penalty_t, -n̄_t)        contingency
+G(r̄) = exp(-(logit r̄ - logit r*)² / 2w_r²)                      inverted U in reward rate
+ΔS = T (1-F)^γ salience [η_R G(r̄) C^R + η_P C^P]  (× (1 - S/S_max) when positive)
+S ← S e^(-λ_f T)  per block,  S ← S e^(-λ_s)  between sessions
+F ← F + T (κ_F Ī (1 + κ_P p̄) + κ_e e)(1 - F),  then F ← F e^(-T/τ_rec)
+rating = round(10 F + noise)                                     observed
+h ← h + T [η_h max(reward advantage of shortcut, 0)(1-h) - λ_h h]
+</code></pre>
+<p>Because learning is driven by the correlation between feedback and the
+subject's <em>own</em> state, yoked or random stimulation gives facilitation but no
+learning without any special-casing. Skill is signed, so a subject who
+overshoots the healthy band is pulled back. See DESIGN.md §2 for every
+parameter and its population range.</p>
+<p>The feedback rule (DESIGN.md §4): smoothed z-scored feature vs an adaptive
+threshold that holds <code>target_rate</code>; graded reward with <code>gain</code>; penalty as
+reward withdrawal scaled by <code>penalty_weight</code>; per-channel intensity; no reward
+(and no threshold update) on artifact-flagged samples; no reward above the
+band.</p>
+<h2 id="run-a-simulation">Run a simulation</h2>
+<pre><code class="language-sh">python -m nfsim simulate --policy auto70 --subject 3 --seed 0 --out runs/auto70_s3.nflog.json.gz
+</code></pre>
+<p>Policies: <code>fixed</code>, <code>auto70</code>, <code>random</code>, <code>oracle</code>, <code>bo</code> (needs <code>--prior</code>),
+<code>bo_flat</code> (no population prior), <code>constant</code>, <code>random_penalty</code> (identification
+design). <code>--structure alt</code> draws a structurally different subject.</p>
+<p>To use the optimizer with its population prior:</p>
+<pre><code class="language-sh">python -m nfsim train-prior -o runs/prior.json
+python -m nfsim simulate --policy bo --prior runs/prior.json --subject 3 --out runs/bo_s3.nflog.json.gz
+</code></pre>
+<p>Runs are fully deterministic given <code>--seed</code>: the same command writes
+byte-identical logs. Block noise is keyed by (seed, subject, session, block),
+so different policies on the same subject see the same noise where their
+blocks coincide.</p>
+<h2 id="produce-a-replay">Produce a replay</h2>
+<pre><code class="language-sh">python -m nfsim replay runs/bo_s3.nflog.json.gz -o runs/bo_s3.html
+python -m nfsim replay runs/auto70_s3.nflog.json.gz runs/bo_s3.nflog.json.gz -o runs/compare_s3.html
+</code></pre>
+<p>The HTML file is self-contained (no server, no network): open it in a browser.
+Controls: play/pause (or space), speed, window width, a scrubber, a
+whole-run overview strip (click to seek) and a ground-truth toggle. Panels
+share one time axis:</p>
+<ol>
+<li>observed signal (raw and smoothed z), target band, current threshold;</li>
+<li>visual and audio feedback intensity with reward (top) and penalty (bottom) ticks;</li>
+<li>artifact channel with flagged segments;</li>
+<li>latent skill and fatigue, boxed and labelled <strong>GROUND TRUTH (hidden from optimizer)</strong>,
+      with observed fatigue ratings overlaid;</li>
+</ol>
+<p>with block types as shaded regions and a table of the rule parameters (and
+the optimizer's predictions and safety bounds) for the current block. Two
+logs of the same subject are shown side by side with a shared playhead. A
+deep link such as <code>compare_s3.html#t=3600&amp;win=session</code> opens at a given time
+and window.</p>
+<h2 id="identification">Identification</h2>
+<pre><code class="language-sh">python -m nfsim simulate --policy random_penalty --subject 3 --out runs/rp3.nflog.json.gz
+python -m nfsim identify runs/rp3.nflog.json.gz --recovery
+</code></pre>
+<p>prints the AR+noise fit of the spontaneous signal, facilitation gain (with
+standard error) and latency per channel, probe increments around feedback vs
+yoked blocks, the facilitation-inflated part of in-session performance, drift,
+and the naive vs block-randomised penalty-effect estimates; <code>--recovery</code>
+compares each with the log's ground truth.</p>
+<h2 id="reproduce-the-evaluation">Reproduce the evaluation</h2>
+<pre><code class="language-sh">python -m nfsim evaluate --out results --workers 8
+</code></pre>
+<p>This trains the population prior on 30 training subjects, runs all six
+policies on 60 test subjects × 3 seeds and on 30 structurally different
+(<code>alt</code>) subjects × 3 seeds, and writes <code>results/evaluation.md</code> (tables with
+95% subject-cluster bootstrap CIs), <code>results/evaluation.json</code> (every run's
+metrics), <code>results/prior.json</code> and example logs in <code>results/logs/</code>. Results do
+not depend on <code>--workers</code>. It takes a few minutes on a multi-core machine.
+<code>--quick</code> runs a tiny version as a smoke test.</p>
+<h2 id="configuration">Configuration</h2>
+<p>Every number lives in <code>nfsim/config.py</code>. Override any field with a TOML file
+passed as <code>--config</code>:</p>
+<pre><code class="language-toml">[sim]
+n_sessions = 6
+d = 3                    # 3-dimensional signal
+
+[limits]
+fatigue_rating = 5.0
+
+[evaluation]
+n_test = 20
+</code></pre>
+<p>The resolved configuration and its digest are stored in every log.</p>
+<h2 id="tests">Tests</h2>
+<pre><code class="language-sh">python -m pytest
+</code></pre>
+<p>Behavioural checks include: no feedback produces no skill growth; yoked
+feedback produces facilitation but no learning; a naive before/after estimate
+shows that penalising low values "works" on a subject with zero penalty
+learning rate while the randomised estimate shows no effect; the optimizer
+never reads latent state (static AST check, a runtime trace of every latent
+attribute read, and a guard that raises if a policy reaches for the subject);
+parameter recovery of the identification module; determinism of runs, logs
+and cohort evaluation.</p>
+<h2 id="layout">Layout</h2>
+<pre><code>nfsim/config.py        all configuration
+nfsim/subject.py       simulated subject and population sampler
+nfsim/kernel.py        per-sample closed loop
+nfsim/session.py       block plan and runner
+nfsim/runlog.py        log format
+nfsim/replay.py        replay builder (+ replay_template.html)
+nfsim/identify.py      identification and recovery
+nfsim/gp.py            GP with hierarchical mean and structured noise
+nfsim/policies/        baselines, oracle, optimizer, population prior
+nfsim/evaluate.py      evaluation harness
+tests/
+</code></pre>
+<h2 id="website">Website</h2>
+<p><code>docs/</code> holds a static GitHub Pages site built from the Markdown files above
+plus the example replay. Rebuild it after editing any of them:</p>
+<pre><code class="language-sh">python -m pip install -e .[site]     # adds the markdown package
+python tools/build_site.py
+</code></pre>
+<p>To publish, in the GitHub repository settings choose Pages, then "Deploy from
+a branch", then the branch and the <code>/docs</code> folder.</p>
+<h2 id="license">License</h2>
+<p><a href="https://github.com/austinmilt/neurofeedback/blob/HEAD/LICENSE">MIT No Attribution</a>: use, copy, modify and redistribute freely, with
+no conditions.</p>
+</main>
+<footer class="site">
+  <p>Research sandbox. All data are simulated; not clinical software.
+  Source: <a href="https://github.com/austinmilt/neurofeedback">github.com/austinmilt/neurofeedback</a>
+  (MIT No Attribution license).
+  This site is generated from the repository's Markdown by <code>tools/build_site.py</code>.</p>
+</footer>
+</body>
+</html>
