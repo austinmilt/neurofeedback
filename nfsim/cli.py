@@ -50,6 +50,40 @@ def cmd_replay(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_identify(args: argparse.Namespace) -> int:
+    import json
+
+    import numpy as np
+
+    from .identify import blocks_from_log, identify, recovery_report
+    from .runlog import read_log
+
+    log = read_log(args.log)
+    blocks = blocks_from_log(log)
+    est = identify(blocks, log["meta"]["dt"])
+    sp, f, le = est.spontaneous, est.facilitation, est.learning
+    print(f"spontaneous: AR({sp.order}) coefs={np.round(sp.ar, 3).tolist()} signal sd={np.sqrt(sp.signal_var):.2f} noise sd={sp.sigma_noise:.2f}")
+    if f is not None:
+        for c, name in enumerate(("visual", "audio")):
+            print(f"facilitation {name}: gain={f.gain[c]:+.2f} (se {f.gain_se[c]:.2f}) latency={f.latency_s(c):.2f}s K={f.K[c]:.2g}")
+    fmt = lambda t: f"{t[0]:+.3f} [{t[1]:+.3f}, {t[2]:+.3f}]"
+    print(f"probe increment per feedback block: {fmt(le.feedback_increment)} (n={le.n_feedback})")
+    print(f"probe increment per yoked block:    {fmt(le.yoked_increment)} (n={le.n_yoked})")
+    print(f"in-session minus probe (facilitation-inflated): {fmt(le.in_session_minus_probe)}")
+    print(f"between-session change: {fmt(le.between_session_change)}")
+    print(f"drift: within-session sd={est.drift.within_session_sd:.2f} across-session sd={est.drift.across_session_sd:.2f}")
+    for name, e in (("naive", est.naive_penalty), ("randomised", est.randomized_penalty)):
+        print(f"penalty effect ({name}): {e.mean:+.3f} [{e.lo:+.3f}, {e.hi:+.3f}] n={e.n}")
+    if args.recovery:
+        if "latent" not in log:
+            print("log has no ground truth; cannot run recovery check")
+            return 1
+        rep = recovery_report(est, log["latent"]["params"], log["latent"]["blocks"], blocks)
+        print("recovery vs ground truth:")
+        print(json.dumps(rep, indent=2, default=float))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="nfsim", description=__doc__)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -68,6 +102,11 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("logs", nargs="+", help="one log, or two logs of the same subject to compare")
     r.add_argument("-o", "--out", default="replay.html")
     r.set_defaults(func=cmd_replay)
+
+    i = sub.add_parser("identify", help="estimate spontaneous, facilitation and learning components from a log")
+    i.add_argument("log")
+    i.add_argument("--recovery", action="store_true", help="compare estimates with the log's ground truth")
+    i.set_defaults(func=cmd_identify)
     return ap
 
 

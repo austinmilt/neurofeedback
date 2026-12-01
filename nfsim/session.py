@@ -45,7 +45,7 @@ def session_plan(sim: SimConfig) -> list[list[BlockSpec]]:
         items: list[tuple[str, float, int | None, int | None]] = [("rest", dur.rest, None, None), ("probe", dur.probe, None, None)]
         if sim.id_random_every > 0 and s % sim.id_random_every == 0:
             items.append(("id_random", dur.id_random, None, None))
-        yoked_here = sim.yoked_every > 0 and s % sim.yoked_every == 1
+        yoked_here = sim.yoked_every > 0 and s % sim.yoked_every == 1 % sim.yoked_every
         for k in range(sim.feedback_per_session):
             items.append(("feedback", dur.feedback, k, gslot))
             gslot += 1

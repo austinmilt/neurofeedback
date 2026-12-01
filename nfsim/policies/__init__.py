@@ -7,7 +7,7 @@ import numpy as np
 from ..config import Config
 from .base import ConstantPolicy, Policy
 
-POLICY_NAMES = ("constant", "fixed", "auto70", "random", "oracle", "bo", "bo_flat")
+POLICY_NAMES = ("constant", "fixed", "auto70", "random", "oracle", "bo", "bo_flat", "random_penalty")
 
 
 def make_policy(name: str, cfg: Config, rng: np.random.Generator, **kw) -> Policy:
@@ -25,6 +25,10 @@ def make_policy(name: str, cfg: Config, rng: np.random.Generator, **kw) -> Polic
         from .baselines import RandomSearch
 
         return RandomSearch(cfg, rng)
+    if name == "random_penalty":
+        from .baselines import RandomizedPenalty
+
+        return RandomizedPenalty(cfg, rng)
     if name == "oracle":
         from .oracle import Oracle
 

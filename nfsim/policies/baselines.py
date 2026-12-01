@@ -63,3 +63,16 @@ class RandomSearch(Policy):
             else:
                 self.best = RuleParams.default(self.cfg.default_rule)
         return Decision(self.best, {"phase": "exploit"})
+
+
+class RandomizedPenalty(Policy):
+    """Identification design: default rule, penalty on or off at random per
+    feedback block (probability 1/2). Used for the randomised penalty-effect
+    estimate, not as a training policy."""
+
+    name = "random_penalty"
+
+    def propose(self, history: list[ObservedBlock], ctx: DecisionContext) -> Decision:
+        on = bool(self.rng.uniform() < 0.5)
+        rule = RuleParams.default(self.cfg.default_rule).replace(penalty_weight=1.0 if on else 0.0)
+        return Decision(rule, {"penalty_on": on})

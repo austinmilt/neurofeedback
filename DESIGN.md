@@ -290,9 +290,14 @@ penalty intensity on the audio channel. Artifact flag: `art_t > 2.5`
 
 * Spontaneous: AR(m) plus white measurement noise fitted to rest blocks by
   exact Kalman-filter likelihood, order chosen by BIC.
-* Facilitation: per channel, distributed-lag regression of the feature on
-  stimulus intensity in `id_random` blocks, giving gain, delay and time
-  constant; saturation from the steady-state response per intensity level.
+* Facilitation: parametric fit (delay, first-order low-pass, Michaelis–Menten
+  saturation per channel) to the `id_random` blocks by frequency-domain GLS,
+  weighting each Fourier bin by the inverse of the fitted AR+noise spectrum.
+  Delay, time constant and saturation are searched on grids restricted to the
+  population ranges. At realistic SNR the delay and time constant trade off,
+  so the identifiable quantity reported is the step-response latency
+  (delay + τ). Each gain carries a GLS standard error; recovery checks test
+  calibration (truth within a few SE) rather than point accuracy.
 * Learning: mean probe increment around contingent feedback blocks vs around
   yoked blocks, plus between-session forgetting.
 * Drift: variance of rest-block means within and across sessions.
