@@ -1,0 +1,437 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<style>
+.viz-root {
+  color-scheme: light;
+  --surface-0: #f3f2ef;
+  --surface-1: #fcfcfb;
+  --text-primary: #0b0b0b;
+  --text-secondary: #52514e;
+  --text-muted: #7a7974;
+  --grid: #e4e3df;
+  --axis: #b9b8b2;
+  --series-1: #2a78d6;   /* signal / visual */
+  --series-2: #eb6834;   /* threshold */
+  --series-3: #1baf7a;   /* reward */
+  --series-7: #6250d6;   /* audio / fatigue */
+  --series-8: #e34948;   /* penalty / flags */
+  --band: rgba(27,175,122,0.16);
+  --raw: #b9b8b2;
+  --gt: #8a5a00;
+  --gt-bg: #fff6e0;
+  --shade-rest: rgba(120,120,120,0.10);
+  --shade-feedback: rgba(42,120,214,0.08);
+  --shade-probe: rgba(235,104,52,0.12);
+  --shade-id_random: rgba(98,80,214,0.10);
+  --shade-yoked: rgba(232,123,164,0.14);
+}
+@media (prefers-color-scheme: dark) {
+  .viz-root {
+    color-scheme: dark;
+    --surface-0: #111110;
+    --surface-1: #1a1a19;
+    --text-primary: #f0efec;
+    --text-secondary: #c3c2b7;
+    --text-muted: #8f8e86;
+    --grid: #2c2c2a;
+    --axis: #4a4a46;
+    --series-1: #3987e5;
+    --series-2: #d95926;
+    --series-3: #199e70;
+    --series-7: #9085e9;
+    --series-8: #e66767;
+    --band: rgba(25,158,112,0.20);
+    --raw: #55554f;
+    --gt: #e0b25a;
+    --gt-bg: #2a2416;
+    --shade-rest: rgba(200,200,200,0.06);
+    --shade-feedback: rgba(57,135,229,0.10);
+    --shade-probe: rgba(217,89,38,0.14);
+    --shade-id_random: rgba(144,133,233,0.12);
+    --shade-yoked: rgba(213,81,129,0.16);
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+.viz-root { background: var(--surface-0); color: var(--text-primary); min-height: 100vh; padding: 12px 16px 24px; }
+h1 { font-size: 16px; margin: 0 0 4px; font-weight: 600; }
+.sub { color: var(--text-secondary); margin-bottom: 10px; }
+.controls { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; background: var(--surface-1);
+  border: 1px solid var(--grid); border-radius: 8px; padding: 8px 12px; position: sticky; top: 0; z-index: 5; }
+.controls label { color: var(--text-secondary); display: flex; gap: 6px; align-items: center; }
+button, select { font: inherit; color: var(--text-primary); background: var(--surface-0); border: 1px solid var(--axis);
+  border-radius: 6px; padding: 3px 10px; cursor: pointer; }
+button#play { min-width: 72px; font-weight: 600; }
+#scrub { flex: 1 1 300px; min-width: 200px; }
+#readout { font-variant-numeric: tabular-nums; color: var(--text-secondary); min-width: 260px; }
+#overview { width: 100%; height: 26px; display: block; margin: 10px 0 4px; cursor: pointer; border-radius: 4px; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--text-secondary); font-size: 12px; margin: 4px 0 8px; }
+.legend i { display: inline-block; width: 14px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+.legend i.line { height: 2px; vertical-align: 3px; }
+.runs { display: grid; gap: 14px; }
+.runs.two { grid-template-columns: 1fr 1fr; }
+@media (max-width: 1100px) { .runs.two { grid-template-columns: 1fr; } }
+.run { background: var(--surface-1); border: 1px solid var(--grid); border-radius: 8px; padding: 8px 10px 10px; min-width: 0; }
+.run h2 { font-size: 14px; margin: 0 0 6px; font-weight: 600; }
+.panel-title { font-size: 12px; color: var(--text-secondary); margin: 6px 0 2px; display: flex; justify-content: space-between; }
+canvas.panel { width: 100%; height: 130px; display: block; }
+canvas.panel.tall { height: 170px; }
+.gt { background: var(--gt-bg); border: 1px dashed var(--gt); border-radius: 6px; padding: 2px 6px 6px; margin-top: 6px; }
+.gt .panel-title { color: var(--gt); font-weight: 600; }
+.gt.hidden { display: none; }
+table.rule { border-collapse: collapse; width: 100%; margin-top: 8px; font-variant-numeric: tabular-nums; font-size: 12px; }
+table.rule td { padding: 2px 6px; border-bottom: 1px solid var(--grid); }
+table.rule td:first-child { color: var(--text-secondary); width: 42%; }
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+.tip { position: fixed; pointer-events: none; background: var(--surface-1); color: var(--text-primary); border: 1px solid var(--axis);
+  border-radius: 6px; padding: 5px 8px; font-size: 12px; box-shadow: 0 2px 8px rgba(0,0,0,.15); display: none; z-index: 10;
+  font-variant-numeric: tabular-nums; white-space: nowrap; }
+.err { color: var(--series-8); font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="viz-root">
+  <h1>__TITLE__</h1>
+  <div class="sub" id="sub">Simulated neurofeedback session replay. Research sandbox, not clinical data.</div>
+  <div class="controls">
+    <button id="play" aria-label="Play or pause">Play</button>
+    <label>Speed <select id="speed">
+      <option value="1">1×</option><option value="2">2×</option><option value="5">5×</option>
+      <option value="10" selected>10×</option><option value="30">30×</option><option value="100">100×</option>
+    </select></label>
+    <label>Window <select id="win">
+      <option value="10">10 s</option><option value="30">30 s</option><option value="60" selected>60 s</option>
+      <option value="180">3 min</option><option value="600">10 min</option><option value="session">session</option>
+    </select></label>
+    <input id="scrub" type="range" min="0" max="1" step="1" value="0" aria-label="Scrub time">
+    <label><input id="gt" type="checkbox" checked> Show ground truth</label>
+    <span id="readout"></span>
+  </div>
+  <canvas id="overview" aria-label="Block overview; click to seek"></canvas>
+  <div class="legend" id="legend"></div>
+  <div class="runs" id="runs"></div>
+</div>
+<div class="tip" id="tip"></div>
+<script id="payload" type="application/octet-stream">__PAYLOAD__</script>
+<script>
+"use strict";
+const BLOCK_TYPES = ["rest", "feedback", "probe", "id_random", "yoked"];
+const BLOCK_LABEL = {rest: "rest", feedback: "feedback", probe: "transfer probe", id_random: "ID: random stim", yoked: "ID: yoked"};
+let DATA = null, DT = 0.1, N = 0;
+let state = {t: 0, playing: false, speed: 10, win: 60, gt: true, hover: null};
+const css = (name) => getComputedStyle(document.querySelector(".viz-root")).getPropertyValue(name).trim();
+
+async function loadPayload() {
+  const b64 = document.getElementById("payload").textContent.trim();
+  const bin = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+  const stream = new Blob([bin]).stream().pipeThrough(new DecompressionStream("gzip"));
+  const text = await new Response(stream).text();
+  return JSON.parse(text);
+}
+
+function blockAt(run, i) {
+  const bs = run.blocks; let lo = 0, hi = bs.length - 1;
+  while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (bs[mid].start <= i) lo = mid; else hi = mid - 1; }
+  return bs[lo];
+}
+
+function setupCanvas(cv) {
+  const r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  const w = Math.max(10, Math.round(r.width)), h = Math.max(10, Math.round(r.height));
+  if (cv.width !== w * dpr || cv.height !== h * dpr) { cv.width = w * dpr; cv.height = h * dpr; }
+  const ctx = cv.getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return {ctx, w, h};
+}
+
+const PAD = {l: 38, r: 8, t: 6, b: 16};
+
+function viewRange() {
+  const cur = Math.round(state.t / DT);
+  if (state.win === "session") {
+    const b = blockAt(DATA.runs[0], cur);
+    const sb = DATA.runs[0].blocks.filter(x => x.session === b.session);
+    return [sb[0].start, sb[sb.length - 1].stop];
+  }
+  const n = Math.round(state.win / DT);
+  let i0 = cur - Math.round(n * 0.75);
+  return [i0, i0 + n];
+}
+
+function frame(ctx, w, h, i0, i1, ymin, ymax, run, yTicks) {
+  ctx.clearRect(0, 0, w, h);
+  const X = i => PAD.l + (i - i0) / (i1 - i0) * (w - PAD.l - PAD.r);
+  const Y = v => PAD.t + (1 - (v - ymin) / (ymax - ymin)) * (h - PAD.t - PAD.b);
+  // Block shading.
+  for (const b of run.blocks) {
+    if (b.stop < i0 || b.start > i1) continue;
+    ctx.fillStyle = css("--shade-" + b.type);
+    const x0 = Math.max(PAD.l, X(b.start)), x1 = Math.min(w - PAD.r, X(b.stop));
+    ctx.fillRect(x0, PAD.t, x1 - x0, h - PAD.t - PAD.b);
+    ctx.strokeStyle = css("--grid"); ctx.lineWidth = 1;
+    if (b.start >= i0) { ctx.beginPath(); ctx.moveTo(X(b.start) + .5, PAD.t); ctx.lineTo(X(b.start) + .5, h - PAD.b); ctx.stroke(); }
+  }
+  // Grid and y labels.
+  ctx.font = "10px system-ui, sans-serif"; ctx.fillStyle = css("--text-muted"); ctx.textAlign = "right"; ctx.textBaseline = "middle";
+  for (const v of yTicks) {
+    ctx.strokeStyle = css("--grid"); ctx.beginPath(); ctx.moveTo(PAD.l, Math.round(Y(v)) + .5); ctx.lineTo(w - PAD.r, Math.round(Y(v)) + .5); ctx.stroke();
+    ctx.fillText(String(v), PAD.l - 4, Y(v));
+  }
+  // x labels (seconds).
+  ctx.textAlign = "center"; ctx.textBaseline = "top";
+  const span = (i1 - i0) * DT, step = niceStep(span / 6);
+  for (let s = Math.ceil(i0 * DT / step) * step; s <= i1 * DT; s += step) {
+    ctx.fillText(fmtTime(s), X(s / DT), h - PAD.b + 3);
+  }
+  return {X, Y};
+}
+
+function niceStep(x) { const p = Math.pow(10, Math.floor(Math.log10(x))); for (const m of [1, 2, 5, 10]) if (m * p >= x) return m * p; return 10 * p; }
+function fmtTime(s) { const m = Math.floor(s / 60), r = s - 60 * m; return m + ":" + (r < 10 ? "0" : "") + r.toFixed(r % 1 ? 1 : 0); }
+
+function line(ctx, arr, i0, i1, X, Y, color, width) {
+  const a = Math.max(0, i0), b = Math.min(arr.length, i1);
+  if (b <= a) return;
+  const px = (X(b) - X(a)), stride = Math.max(1, Math.floor((b - a) / Math.max(1, px)));
+  ctx.strokeStyle = color; ctx.lineWidth = width || 1.5; ctx.lineJoin = "round"; ctx.beginPath();
+  let pen = false;
+  for (let i = a; i < b; i += stride) {
+    let lo = Infinity, hi = -Infinity, ok = false;
+    for (let j = i; j < Math.min(b, i + stride); j++) { const v = arr[j]; if (v === null || v === undefined || Number.isNaN(v)) continue; ok = true; if (v < lo) lo = v; if (v > hi) hi = v; }
+    if (!ok) { pen = false; continue; }
+    const x = X(i);
+    if (!pen) { ctx.moveTo(x, Y(lo)); pen = true; } else ctx.lineTo(x, Y(lo));
+    if (hi !== lo) ctx.lineTo(x, Y(hi));
+  }
+  ctx.stroke();
+}
+
+function spans(ctx, mask, i0, i1, X, y0, y1, color) {
+  const a = Math.max(0, i0), b = Math.min(mask.length, i1);
+  ctx.fillStyle = color; let s = -1;
+  for (let i = a; i <= b; i++) {
+    const on = i < b && mask[i] > 0;
+    if (on && s < 0) s = i;
+    if (!on && s >= 0) { ctx.fillRect(X(s), y0, Math.max(1, X(i) - X(s)), y1 - y0); s = -1; }
+  }
+}
+
+function ticks(ctx, arr, i0, i1, X, y, hgt, color) {
+  const a = Math.max(0, i0), b = Math.min(arr.length, i1);
+  ctx.strokeStyle = color; ctx.lineWidth = 1; ctx.beginPath();
+  let lastX = -1;
+  for (let i = a; i < b; i++) { if (arr[i] > 0) { const x = Math.round(X(i)) + .5; if (x === lastX) continue; lastX = x; ctx.moveTo(x, y); ctx.lineTo(x, y + hgt * Math.min(1, arr[i])); } }
+  ctx.stroke();
+}
+
+function playhead(ctx, X, h, i) {
+  const x = Math.round(X(i)) + .5;
+  ctx.strokeStyle = css("--text-primary"); ctx.lineWidth = 1; ctx.setLineDash([3, 3]);
+  ctx.beginPath(); ctx.moveTo(x, PAD.t); ctx.lineTo(x, h - PAD.b); ctx.stroke(); ctx.setLineDash([]);
+}
+
+function hoverLine(ctx, X, h) {
+  if (state.hover === null) return;
+  const x = Math.round(X(state.hover)) + .5;
+  ctx.strokeStyle = css("--axis"); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x, PAD.t); ctx.lineTo(x, h - PAD.b); ctx.stroke();
+}
+
+function rangeOf(arrs, i0, i1, pad, floor) {
+  let lo = Infinity, hi = -Infinity;
+  for (const arr of arrs) for (let i = Math.max(0, i0); i < Math.min(arr.length, i1); i++) { const v = arr[i]; if (v === null || Number.isNaN(v)) continue; if (v < lo) lo = v; if (v > hi) hi = v; }
+  if (!isFinite(lo)) { lo = -1; hi = 1; }
+  if (floor !== undefined) { lo = Math.min(lo, floor[0]); hi = Math.max(hi, floor[1]); }
+  const p = (hi - lo) * pad || 0.5; return [lo - p, hi + p];
+}
+function yticks(lo, hi) { const st = niceStep((hi - lo) / 4); const out = []; for (let v = Math.ceil(lo / st) * st; v <= hi; v += st) out.push(+v.toFixed(6)); return out; }
+
+function drawRun(run, view) {
+  const [i0, i1] = view; const cur = Math.round(state.t / DT); const S = run.s;
+  // 1. Signal.
+  { const {ctx, w, h} = setupCanvas(run.el.sig);
+    const bands = run.blocks.filter(b => b.stop >= i0 && b.start <= i1);
+    const bz = bands.flatMap(b => b.band_z);
+    let [lo, hi] = rangeOf([S.sz, S.th], i0, i1, 0.08, [Math.min(...bz, -1), Math.max(...bz, 1)]);
+    const {X, Y} = frame(ctx, w, h, i0, i1, lo, hi, run, yticks(lo, hi));
+    ctx.fillStyle = css("--band");
+    for (const b of bands) { const x0 = Math.max(PAD.l, X(b.start)), x1 = Math.min(w - PAD.r, X(b.stop)); ctx.fillRect(x0, Y(b.band_z[1]), x1 - x0, Y(b.band_z[0]) - Y(b.band_z[1])); }
+    line(ctx, S.fz, i0, i1, X, Y, css("--raw"), 1);
+    line(ctx, S.sz, i0, i1, X, Y, css("--series-1"), 1.5);
+    line(ctx, S.th, i0, i1, X, Y, css("--series-2"), 2);
+    hoverLine(ctx, X, h); playhead(ctx, X, h, cur); run.X = X; }
+  // 2. Feedback.
+  { const {ctx, w, h} = setupCanvas(run.el.fb);
+    const {X, Y} = frame(ctx, w, h, i0, i1, -0.25, 1.25, run, [0, 0.5, 1]);
+    ticks(ctx, S.rew, i0, i1, X, Y(1.25), Y(1.02) - Y(1.25), css("--series-3"));
+    ticks(ctx, S.pen, i0, i1, X, Y(-0.02), Y(-0.25) - Y(-0.02), css("--series-8"));
+    line(ctx, S.vis, i0, i1, X, Y, css("--series-1"), 1.5);
+    line(ctx, S.aud, i0, i1, X, Y, css("--series-7"), 1.5);
+    hoverLine(ctx, X, h); playhead(ctx, X, h, cur); }
+  // 3. Artifact.
+  { const {ctx, w, h} = setupCanvas(run.el.art);
+    let [lo, hi] = rangeOf([S.art], i0, i1, 0.05, [0, DATA.art_thr * 1.2]);
+    const {X, Y} = frame(ctx, w, h, i0, i1, lo, hi, run, yticks(lo, hi));
+    spans(ctx, S.flag, i0, i1, X, PAD.t, h - PAD.b, "rgba(227,73,72,0.22)");
+    ctx.strokeStyle = css("--series-8"); ctx.setLineDash([4, 3]); ctx.beginPath(); ctx.moveTo(PAD.l, Y(DATA.art_thr)); ctx.lineTo(w - PAD.r, Y(DATA.art_thr)); ctx.stroke(); ctx.setLineDash([]);
+    line(ctx, S.art, i0, i1, X, Y, css("--text-secondary"), 1);
+    hoverLine(ctx, X, h); playhead(ctx, X, h, cur); }
+  // 4. Ground truth.
+  if (state.gt && S.skill_z) {
+    { const {ctx, w, h} = setupCanvas(run.el.skill);
+      const bands = run.blocks.filter(b => b.stop >= i0 && b.start <= i1);
+      const bz = bands.flatMap(b => b.band_z);
+      let [lo, hi] = rangeOf([S.skill_z], i0, i1, 0.1, [Math.min(0, ...bz), Math.max(...bz)]);
+      const {X, Y} = frame(ctx, w, h, i0, i1, lo, hi, run, yticks(lo, hi));
+      ctx.fillStyle = css("--band");
+      for (const b of bands) { const x0 = Math.max(PAD.l, X(b.start)), x1 = Math.min(w - PAD.r, X(b.stop)); ctx.fillRect(x0, Y(b.band_z[1]), x1 - x0, Y(b.band_z[0]) - Y(b.band_z[1])); }
+      spans(ctx, S.short, i0, i1, X, h - PAD.b - 6, h - PAD.b, css("--gt"));
+      line(ctx, S.skill_z, i0, i1, X, Y, css("--gt"), 2);
+      hoverLine(ctx, X, h); playhead(ctx, X, h, cur); }
+    { const {ctx, w, h} = setupCanvas(run.el.fat);
+      const {X, Y} = frame(ctx, w, h, i0, i1, 0, 1, run, [0, 0.5, 1]);
+      ctx.fillStyle = css("--series-7");
+      for (const b of run.blocks) { if (b.stop < i0 || b.start > i1 || b.rating === null) continue; const x = X(b.stop); ctx.beginPath(); ctx.arc(x, Y(b.rating / 10), 4, 0, 2 * Math.PI); ctx.fill(); }
+      line(ctx, S.fat, i0, i1, X, Y, css("--gt"), 2);
+      hoverLine(ctx, X, h); playhead(ctx, X, h, cur); }
+  }
+  // Rule table.
+  const b = blockAt(run, Math.min(cur, run.n - 1));
+  const fb = b.type === "feedback" ? b : run.blocks.slice(0, b.index + 1).reverse().find(x => x.type === "feedback");
+  const r = fb && fb.rule;
+  const f = (v, d = 2) => v === null || v === undefined ? "—" : (typeof v === "number" ? v.toFixed(d) : String(v));
+  const rows = [
+    ["block", `${b.index} · session ${b.session} · ${BLOCK_LABEL[b.type]}${b.action === "rest" && b.slot !== null ? " (policy chose rest)" : ""}`],
+    ["rule (current or last feedback)", fb ? `block ${fb.index}` : "—"],
+    ["target reward rate", r ? f(r.target_rate) : "—"], ["gain", r ? f(r.gain) : "—"],
+    ["penalty weight", r ? f(r.penalty_weight) : "—"], ["smoothing window", r ? `${r.window} samples (${(r.window * DT).toFixed(1)} s)` : "—"],
+    ["intensity visual / audio", r ? `${f(r.intensity_visual)} / ${f(r.intensity_audio)}` : "—"],
+    ["threshold mode", r ? (r.adapt ? "adaptive" : "fixed") : "—"],
+    ["reward rate (block)", f(b.reward_rate)], ["artifact rate (block)", f(b.artifact_rate, 3)],
+    ["fatigue rating after block", f(b.rating, 0) + " / 10"], ["probe gain (z)", f(b.probe_gain)],
+  ];
+  if (fb && fb.opt) {
+    const o = fb.opt;
+    if (o.pred_increment !== undefined) rows.push(["optimizer: predicted increment", `${f(o.pred_increment)} ± ${f(o.pred_sd)}`]);
+    if (o.fatigue_ucb !== undefined) rows.push(["optimizer: fatigue UCB / artifact UCB", `${f(o.fatigue_ucb, 1)} / ${f(o.artifact_ucb, 3)}`]);
+    if (o.n_safe !== undefined) rows.push(["optimizer: safe candidates", f(o.n_safe, 0)]);
+    if (o.reason) rows.push(["optimizer: note", o.reason]);
+  }
+  if (state.gt && run.lb) {
+    const l = run.lb[b.index];
+    rows.push(["GROUND TRUTH skill start→end", `${f(l.skill_start)} → ${f(l.skill_end)}`]);
+    rows.push(["GROUND TRUTH fatigue start→end", `${f(l.fatigue_start)} → ${f(l.fatigue_end)}`]);
+    rows.push(["GROUND TRUTH contingency (reward)", f(l.contingency_reward, 3)]);
+    rows.push(["GROUND TRUTH shortcut propensity", f(l.shortcut_end, 3)]);
+  }
+  run.el.table.innerHTML = rows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join("");
+}
+
+function drawOverview() {
+  const cv = document.getElementById("overview"); const {ctx, w, h} = setupCanvas(cv);
+  const run = DATA.runs[0]; const n = run.n; ctx.clearRect(0, 0, w, h);
+  ctx.fillStyle = css("--surface-1"); ctx.fillRect(0, 0, w, h);
+  const strong = {rest: "#9a9993", feedback: css("--series-1"), probe: css("--series-2"), id_random: css("--series-7"), yoked: "#e87ba4"};
+  for (const b of run.blocks) { ctx.fillStyle = strong[b.type]; ctx.globalAlpha = 0.75; ctx.fillRect(b.start / n * w, 4, Math.max(1, (b.stop - b.start) / n * w - 0.5), h - 8); }
+  ctx.globalAlpha = 1;
+  const sessStarts = run.blocks.filter((b, i) => i === 0 || b.session !== run.blocks[i - 1].session);
+  ctx.fillStyle = css("--text-primary"); ctx.font = "10px system-ui"; ctx.textBaseline = "top";
+  for (const b of sessStarts) { const x = b.start / n * w; ctx.fillRect(x, 0, 1, h); }
+  const [i0, i1] = viewRange();
+  ctx.strokeStyle = css("--text-primary"); ctx.lineWidth = 1.5; ctx.strokeRect(i0 / n * w, 1, Math.max(2, (i1 - i0) / n * w), h - 2);
+}
+
+function draw() {
+  const view = viewRange();
+  for (const run of DATA.runs) drawRun(run, view);
+  drawOverview();
+  const cur = Math.round(state.t / DT), b = blockAt(DATA.runs[0], Math.min(cur, N - 1));
+  const sessStart = DATA.runs[0].blocks.find(x => x.session === b.session).start;
+  document.getElementById("readout").textContent = `t ${fmtTime(state.t)} · session ${b.session + 1} (${fmtTime((cur - sessStart) * DT)}) · ${BLOCK_LABEL[b.type]}`;
+  document.getElementById("scrub").value = cur;
+}
+
+let last = null;
+function tick(ts) {
+  if (state.playing) {
+    if (last !== null) { state.t = Math.min((N - 1) * DT, state.t + (ts - last) / 1000 * state.speed); if (state.t >= (N - 1) * DT) setPlaying(false); }
+    last = ts; draw(); requestAnimationFrame(tick);
+  } else last = null;
+}
+function setPlaying(p) { state.playing = p; document.getElementById("play").textContent = p ? "Pause" : "Play"; if (p) requestAnimationFrame(tick); }
+
+function buildRun(run, parent, idx) {
+  const div = document.createElement("div"); div.className = "run";
+  const m = run.meta;
+  div.innerHTML = `<h2>${run.name}</h2>
+    <div class="panel-title"><span>Signal (z, rest-normalised): raw, smoothed, threshold; green band = target</span></div><canvas class="panel tall" data-k="sig"></canvas>
+    <div class="panel-title"><span>Feedback intensity (visual, audio); reward ticks top, penalty ticks bottom</span></div><canvas class="panel" data-k="fb"></canvas>
+    <div class="panel-title"><span>Artifact channel; red = flagged (no reward)</span></div><canvas class="panel" data-k="art"></canvas>
+    <div class="gt"><div class="panel-title"><span>GROUND TRUTH (hidden from optimizer): latent skill (z units), shortcut episodes</span></div><canvas class="panel" data-k="skill"></canvas>
+    <div class="panel-title"><span>GROUND TRUTH: latent fatigue (0–1); dots = observed rating / 10</span></div><canvas class="panel" data-k="fat"></canvas></div>
+    <table class="rule"></table>`;
+  parent.appendChild(div);
+  run.el = {}; div.querySelectorAll("canvas").forEach(c => { run.el[c.dataset.k] = c; attachHover(c); });
+  run.el.table = div.querySelector("table"); run.el.gt = div.querySelector(".gt");
+}
+
+function attachHover(cv) {
+  const tip = document.getElementById("tip");
+  cv.addEventListener("mousemove", ev => {
+    const r = cv.getBoundingClientRect(); const [i0, i1] = viewRange();
+    const frac = (ev.clientX - r.left - PAD.l) / (r.width - PAD.l - PAD.r);
+    if (frac < 0 || frac > 1) { state.hover = null; tip.style.display = "none"; draw(); return; }
+    const i = Math.round(i0 + frac * (i1 - i0)); state.hover = i;
+    const f = (v, d = 2) => v === null || v === undefined ? "—" : v.toFixed(d);
+    const lines = [`t ${fmtTime(i * DT)}`];
+    for (const run of DATA.runs) {
+      if (i < 0 || i >= run.n) continue; const S = run.s; const b = blockAt(run, i);
+      let s = `${DATA.runs.length > 1 ? run.name + ": " : ""}${BLOCK_LABEL[b.type]} · z ${f(S.sz[i])} · thr ${f(S.th[i])} · vis ${f(S.vis[i])} · aud ${f(S.aud[i])} · art ${f(S.art[i])}${S.flag[i] ? " (flag)" : ""}`;
+      if (state.gt && S.skill_z) s += ` · true skill ${f(S.skill_z[i])} · true fatigue ${f(S.fat[i])}`;
+      lines.push(s);
+    }
+    tip.innerHTML = lines.join("<br>"); tip.style.display = "block";
+    tip.style.left = Math.min(ev.clientX + 14, window.innerWidth - tip.offsetWidth - 8) + "px"; tip.style.top = (ev.clientY + 14) + "px";
+    draw();
+  });
+  cv.addEventListener("mouseleave", () => { state.hover = null; tip.style.display = "none"; draw(); });
+}
+
+function legend() {
+  const items = [["line", "--raw", "raw z"], ["line", "--series-1", "smoothed z / visual"], ["line", "--series-2", "threshold"], ["box", "--band", "target band"],
+    ["line", "--series-7", "audio / rating"], ["line", "--series-3", "reward"], ["line", "--series-8", "penalty / flagged"], ["line", "--gt", "ground truth"]];
+  const blocks = BLOCK_TYPES.map(t => ["box", "--shade-" + t, BLOCK_LABEL[t]]);
+  document.getElementById("legend").innerHTML = items.concat(blocks).map(([k, v, l]) => `<span><i class="${k === "line" ? "line" : ""}" style="background:${css(v)}"></i>${l}</span>`).join("");
+}
+
+(async function main() {
+  try { DATA = await loadPayload(); }
+  catch (e) { document.getElementById("runs").innerHTML = `<p class="err">Could not decode embedded data (${e}). This viewer needs a browser with DecompressionStream (Chrome 80+, Firefox 113+, Safari 16.4+).</p>`; return; }
+  DT = DATA.dt; N = Math.max(...DATA.runs.map(r => r.n));
+  document.getElementById("sub").textContent = DATA.subtitle;
+  const runs = document.getElementById("runs"); if (DATA.runs.length > 1) runs.classList.add("two");
+  DATA.runs.forEach((r, i) => buildRun(r, runs, i));
+  const scrub = document.getElementById("scrub"); scrub.max = N - 1;
+  scrub.addEventListener("input", () => { state.t = +scrub.value * DT; draw(); });
+  document.getElementById("play").addEventListener("click", () => setPlaying(!state.playing));
+  document.getElementById("speed").addEventListener("change", e => state.speed = +e.target.value);
+  document.getElementById("win").addEventListener("change", e => { state.win = e.target.value === "session" ? "session" : +e.target.value; draw(); });
+  const gt = document.getElementById("gt"); gt.disabled = !DATA.runs.some(r => r.s.skill_z);
+  gt.addEventListener("change", () => { state.gt = gt.checked; DATA.runs.forEach(r => r.el.gt.classList.toggle("hidden", !state.gt)); draw(); });
+  document.getElementById("overview").addEventListener("click", ev => { const r = ev.target.getBoundingClientRect(); state.t = (ev.clientX - r.left) / r.width * (N - 1) * DT; draw(); });
+  document.addEventListener("keydown", ev => { if (ev.code === "Space" && ev.target.tagName !== "SELECT") { ev.preventDefault(); setPlaying(!state.playing); } });
+  window.addEventListener("resize", draw);
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { legend(); draw(); });
+  state.t = (DATA.start_index ?? 0) * DT;
+  // Optional deep link: #t=<seconds>&win=<seconds|session>&gt=0
+  const hp = new URLSearchParams(location.hash.slice(1));
+  if (hp.has("t")) state.t = Math.max(0, Math.min((N - 1) * DT, +hp.get("t")));
+  if (hp.has("win")) { const w = hp.get("win"); state.win = w === "session" ? "session" : +w; document.getElementById("win").value = w; }
+  if (hp.get("gt") === "0") { gt.checked = false; gt.dispatchEvent(new Event("change")); }
+  legend(); draw();
+})();
+</script>
+</body>
+</html>
